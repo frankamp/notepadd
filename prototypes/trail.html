@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Trail</title>
+<link rel="stylesheet" href="style.css">
+<style>
+main { display: flex; flex-direction: column; justify-content: center; gap: 20px; }
+#paper { overflow-x: auto; padding-block: 24px 8px; }
+#paper svg { zoom: 1.35; }
+.staff .lab { font-size: 15px; }
+</style>
+<body>
+<main>
+  <div class="opts">
+    <span role="group" aria-label="Names"><button data-n="show" aria-pressed="true">Names now</button> <button data-n="wait" aria-pressed="false">Names after 2 seconds</button> <button data-n="hide" aria-pressed="false">Names hidden</button></span>
+    <button id="demo">Play an example</button><button id="undo">Undo</button><button id="clear">Clear</button>
+  </div>
+  <div id="paper"></div>
+  <p class="sub" id="hint">With names delayed or hidden, say the name yourself first. Click any note to hear it and see its name.</p>
+</main>
+<div class="piano" id="piano"></div>
+<script src="music.js"></script>
+<script>
+{
+  const $ = i => document.getElementById(i), CHORD_MS = 90;
+  const EX = [[54, 57, 61], [66], [69], [73], [50, 54, 57], [74], [57, 61, 64], [73], [52, 56, 59], [71], [54, 57, 61]];
+  let key = 3, mode = 'show', demo = [], cols = EX.map(m => ({ midis: m, t: 0, open: false })); // opens on the example
+  M.setup({ page: 'trail', key, onKey: k => { key = k; draw(); } });
+  $('status').textContent = 'The phrase below is an example. Clear it, then play with the mouse, a MIDI piano, or computer keys A to ;';
+  const paint = M.piano($('piano'));
+  function draw(follow) {
+    const now = Date.now();
+    $('paper').innerHTML = M.staff({
+      key, labels: true, gap: 64, minWidth: 800,
+      cols: cols.map((c, i) => {
+        const a = M.analyse(c.midis, key);
+        const named = mode === 'show' || c.open || (mode === 'wait' && now - c.t > 1950);
+        return { notes: a.notes, label: named ? a.name : '?', cls: i === cols.length - 1 ? 'now' : '' };
+      })
+    });
+    if (follow) $('paper').scrollLeft = 1e6;
+  }
+  M.listen(e => {
+    paint(e.held);
+    if (e.type !== 'on') return;
+    const last = cols.at(-1), t = Date.now();
+    if (last && t - last.t < CHORD_MS) last.midis.push(e.midi); else cols.push({ midis: [e.midi], t, open: false });
+    draw(true);
+    if (mode === 'wait') setTimeout(draw, 2000);
+  });
+  $('paper').onclick = e => {
+    const g = e.target.closest('.col'); if (!g) return;
+    const c = cols[g.dataset.i]; c.open = true;
+    const keep = cols.slice(); // hearing a note again should not write it again
+    M.clear(); c.midis.forEach(m => M.on(m)); cols = keep;
+    setTimeout(() => c.midis.forEach(m => M.off(m)), 500); draw();
+  };
+  document.querySelectorAll('[data-n]').forEach(b => b.onclick = () => {
+    mode = b.dataset.n; cols.forEach(c => c.open = false);
+    document.querySelectorAll('[data-n]').forEach(x => x.setAttribute('aria-pressed', x === b)); draw();
+  });
+  const stop = () => { demo.forEach(clearTimeout); demo = []; M.clear(); };
+  $('demo').onclick = () => {
+    stop(); cols = []; draw();
+    EX.forEach((c, i) => demo.push(setTimeout(() => c.forEach(m => M.on(m)), i * 650), setTimeout(() => c.forEach(m => M.off(m)), i * 650 + 520)));
+  };
+  $('undo').onclick = () => { stop(); cols.pop(); draw(); };
+  $('clear').onclick = () => { stop(); cols = []; draw(); };
+  draw();
+}
+</script>
+</body></html>

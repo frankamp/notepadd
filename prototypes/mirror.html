@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Mirror</title>
+<link rel="stylesheet" href="style.css">
+<style>
+main { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 5vw; align-items: center; }
+#staff svg { width: 100%; height: auto; max-height: 52vh; }
+@media (max-width: 700px) { main { grid-template-columns: minmax(0, 1fr); gap: 8px; } }
+</style>
+<body>
+<main>
+  <div id="staff"></div>
+  <div>
+    <h1 class="big" id="name"></h1>
+    <p class="sub" id="detail"></p>
+    <p class="sub" id="notes"></p>
+    <div class="opts" style="margin-top:24px">
+      <button id="latch" aria-pressed="true">Hold keys</button>
+      <button id="clear">Clear</button>
+      <span role="group" aria-label="Fingering"><button data-hand="right" aria-pressed="true">Right hand</button> <button data-hand="left" aria-pressed="false">Left hand</button></span>
+    </div>
+  </div>
+</main>
+<div class="piano" id="piano"></div>
+<script src="music.js"></script>
+<script>
+{
+  const $ = i => document.getElementById(i);
+  let key = 0, hand = 'right', shown = [54, 57, 61]; // opens on F♯m
+  M.setup({ page: 'mirror', onKey: k => { key = k; draw(); } });
+  const paint = M.piano($('piano'));
+  function draw() {
+    const a = M.analyse(shown, key), f = M.pianoFingers(a);
+    $('staff').innerHTML = M.staff({ key, cols: [{ notes: a.notes, cls: 'now' }], minWidth: 210 });
+    $('name').textContent = a.name || '–';
+    $('name').classList.toggle('long', a.name.length > 6);
+    $('detail').textContent = a.detail || 'Play something';
+    $('notes').textContent = a.notes.length > 1 ? a.notes.map(n => M.full(n.midi, n.l)).join('  ') : '';
+    const marks = {};
+    if (f) a.notes.forEach((n, i) => marks[n.midi] = f[hand][i]);
+    paint(shown, marks);
+  }
+  // The last thing played stays up after release, so there is time to look at it.
+  M.listen(e => { if (e.type === 'on' || e.src === 'unlatch') { shown = e.held; draw(); } });
+  $('latch').onclick = e => { M.input.latch = !M.input.latch; e.target.setAttribute('aria-pressed', M.input.latch); if (!M.input.latch) M.clear(); };
+  $('clear').onclick = () => { M.clear(); shown = []; draw(); };
+  document.querySelectorAll('[data-hand]').forEach(b => b.onclick = () => {
+    hand = b.dataset.hand;
+    document.querySelectorAll('[data-hand]').forEach(x => x.setAttribute('aria-pressed', x === b));
+    draw();
+  });
+  M.input.latch = true;
+  shown.slice().forEach(m => M.on(m, 'silent'));
+  draw();
+}
+</script>
+</body></html>

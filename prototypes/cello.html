@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Cello</title>
+<link rel="stylesheet" href="style.css">
+<style>
+main { display: grid; grid-template-columns: minmax(260px, 380px) minmax(0, 1fr); gap: 5vw; padding: 0 24px 0 0; }
+#board { background: var(--wood); display: flex; justify-content: center; }
+#board svg { height: 100%; max-height: 780px; width: 100%; touch-action: manipulation; }
+#board text { font: 600 15px 'Avenir Next', Avenir, system-ui, sans-serif; text-anchor: middle; fill: #fff; pointer-events: none; }
+.hit { fill: transparent; cursor: pointer; } .hit:hover { fill: #ffffff33; }
+.right { align-self: center; padding-block: 16px; }
+#staff svg { width: min(100%, 420px); height: auto; }
+#tune { height: 26px; margin: 8px 0; }
+@media (max-width: 700px) { main { grid-template-columns: minmax(0, 1fr); padding: 0; } .right { padding: 16px; order: -1; } }
+</style>
+<body>
+<main>
+  <div id="board"></div>
+  <div class="right">
+    <div id="staff"></div>
+    <h1 class="big" id="name" style="font-size:clamp(64px,9vw,130px)"></h1>
+    <p class="sub" id="how" style="color:var(--ink)"></p>
+    <p class="sub" id="else" style="font-size:17px"></p>
+    <p id="tune"></p>
+    <div class="opts"><span role="group" aria-label="Position" id="pos"></span></div>
+    <div class="opts" style="margin-top:10px">
+      <span role="group" aria-label="Clef"><button data-c="bass" aria-pressed="true">Bass clef</button> <button data-c="tenor" aria-pressed="false">Tenor clef</button></span>
+      <button id="flip" aria-pressed="false">Player’s view</button>
+    </div>
+  </div>
+</main>
+<script src="music.js"></script>
+<script>
+{
+  const $ = i => document.getElementById(i);
+  const STR = [['C', 36], ['G', 43], ['D', 50], ['A', 57]];
+  // where finger 1 sits, in semitones above the open string
+  const POS = [['Half', 1], ['1st', 2], ['2nd', 3], ['2nd, raised', 4], ['3rd', 5], ['3rd, raised', 6], ['4th', 7]];
+  const HI = 12, H = 760, TOP = 50;
+  let key = 2, pos = 1, clef = 'bass', flip = false, cur = 54, pick = null; // opens on F♯3
+  M.setup({ page: 'cello', key, base: 48, onKey: k => { key = k; draw(); } });
+  $('midi').textContent = 'MIDI';
+  const y = n => TOP + (1 - 2 ** (-n / 12)) * 2 * (H - TOP - 30); // true string-length spacing
+  const x = s => 80 + (flip ? 3 - s : s) * 60;
+  function finger(n) { // n = semitones above the open string, in the chosen position
+    const p = POS[pos][1], f = n - p + 1;
+    if (n === 0) return { n: '0', cost: 0 };
+    if (f >= 1 && f <= 4) return { n: String(f), cost: 1 };
+    if (f === 0) return { n: '1', ext: 'stretched back', cost: 2 };
+    if (f === 5) return { n: '4', ext: 'stretched forward', cost: 2 };
+    return null;
+  }
+  const places = m => STR.map(([, o], s) => ({ s, n: m - o })).filter(p => p.n >= 0 && p.n <= HI).map(p => ({ ...p, f: finger(p.n) }));
+  function draw() {
+    const l = M.spellIn(cur, key), all = places(cur);
+    const best = all.find(p => p.s === pick) || all.filter(p => p.f).sort((a, b) => a.f.cost - b.f.cost)[0] || all.at(-1);
+    const p1 = POS[pos][1];
+    let g = `<rect x="44" y="${TOP}" width="252" height="${H - TOP}" fill="#1b1716"/><rect x="44" y="${TOP - 8}" width="252" height="8" fill="#efe6d8"/>`;
+    g += `<rect x="44" y="${(y(p1) + y(p1 - 1)) / 2}" width="252" height="${(y(p1 + 3) + y(p1 + 4)) / 2 - (y(p1) + y(p1 - 1)) / 2}" fill="#ffffff1c"/>`;
+    STR.forEach(([n], s) => {
+      g += `<line x1="${x(s)}" x2="${x(s)}" y1="${TOP - 8}" y2="${H}" stroke="#d9d3cf" stroke-width="${4.5 - s * .9}"/><text x="${x(s)}" y="24">${n}</text>`;
+    });
+    [1, 2, 3, 4].forEach(f => g += `<text x="22" y="${y(p1 + f - 1) + 5}">${f}</text>`);
+    STR.forEach(([, o], s) => { for (let n = 0; n <= HI; n++) {
+      if (n >= p1 && n <= p1 + 3) g += `<text x="${x(s)}" y="${y(n) + 5}" style="font-size:14px;paint-order:stroke;stroke:#2d2928;stroke-width:9px">${M.name(M.spellIn(o + n, key))}</text>`;
+    } });
+    all.forEach(p => {
+      const on = best && p.s === best.s;
+      g += `<circle cx="${x(p.s)}" cy="${n0(p.n)}" r="${on ? 21 : 15}" fill="${on ? '#d3203f' : '#1b1716'}" stroke="${on ? '#fff' : '#ff9aa8'}" stroke-width="2"/>`;
+      if (on && p.f) g += `<text x="${x(p.s)}" y="${n0(p.n) + 7}" style="font-size:20px">${p.f.n}</text>`;
+    });
+    STR.forEach(([sn, o], s) => { for (let n = 0; n <= HI; n++) g += `<circle class="hit" data-m="${o + n}" data-s="${s}" cx="${x(s)}" cy="${n0(n)}" r="17"/>`; });
+    $('board').innerHTML = `<svg viewBox="0 0 330 ${H}">${g}</svg>`;
+    $('staff').innerHTML = M.staff({ clef, key, cols: [{ notes: [{ midi: cur, l }], cls: 'now' }], minWidth: 210 });
+    $('name').textContent = M.name(l);
+    $('how').textContent = !best ? 'Outside the part of the fingerboard shown' : best.n === 0 ? `Open ${STR[best.s][0]} string` :
+      best.f ? `${STR[best.s][0]} string, finger ${best.f.n}${best.f.ext ? ', ' + best.f.ext : ''}` : `${STR[best.s][0]} string, outside ${POS[pos][0]} position`;
+    const others = all.filter(p => !best || p.s !== best.s).map(p => STR[p.s][0]);
+    $('else').textContent = others.length ? `Same pitch on the ${others.join(' and ')} string${others.length > 1 ? 's' : ''}` : '';
+  }
+  const n0 = n => n ? y(n) : TOP - 4;
+  M.listen(e => {
+    if (e.type === 'on') { if (cur !== e.midi || e.src !== 'screen') pick = e.src === 'screen' ? pick : null; cur = e.midi; draw(); }
+    if (e.src === 'mic') { const c = M.input.cents; $('tune').textContent = Math.abs(c) <= 8 ? 'In tune' : `${Math.abs(c)} cents ${c > 0 ? 'sharp: roll back toward the scroll' : 'flat: roll toward the bridge'}`; }
+  });
+  addEventListener('keydown', e => { if (!e.repeat) pick = null; }, true);
+  $('board').onclick = e => {
+    const h = e.target.closest('.hit'); if (!h) return;
+    pick = +h.dataset.s; const m = +h.dataset.m;
+    M.clear(); M.on(m); setTimeout(() => M.off(m), 300);
+  };
+  const group = (sel, f) => document.querySelectorAll(sel).forEach(b => b.onclick = () => { f(b); document.querySelectorAll(sel).forEach(q => q.setAttribute('aria-pressed', q === b)); draw(); });
+  $('pos').innerHTML = POS.map(([n], i) => `<button data-p="${i}" aria-pressed="${i === pos}">${n}</button>`).join(' ');
+  $('pos').className = 'opts';
+  group('[data-p]', b => { pos = +b.dataset.p; pick = null; });
+  group('[data-c]', b => clef = b.dataset.c);
+  $('flip').onclick = e => { flip = !flip; e.target.setAttribute('aria-pressed', flip); draw(); };
+  draw();
+}
+</script>
+</body></html>

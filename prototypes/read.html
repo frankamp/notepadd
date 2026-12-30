@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Read</title>
+<link rel="stylesheet" href="style.css">
+<style>
+main { display: flex; flex-direction: column; justify-content: center; gap: 20px; }
+#paper { overflow-x: auto; padding-block: 16px; }
+#paper svg { zoom: 1.5; }
+#msg { font-size: 30px; font-weight: 600; margin: 0; min-height: 1.5em; }
+</style>
+<body>
+<main>
+  <div class="opts">
+    <select id="tune" aria-label="Music"></select>
+    <span role="group" aria-label="Instrument"><button data-i="piano" aria-pressed="true">Piano</button> <button data-i="cello" aria-pressed="false">Cello</button></span>
+    <button id="names" aria-pressed="false">Show names first</button><button id="again">Start again</button>
+  </div>
+  <div id="paper"></div>
+  <p id="msg" role="status"></p>
+</main>
+<div class="piano" id="piano"></div>
+<script src="music.js"></script>
+<script>
+{
+  const $ = i => document.getElementById(i);
+  // written at piano pitch; the cello reads an octave lower
+  const T = [
+    ['Ode to Joy, in D', 2, [66, 66, 67, 69, 69, 67, 66, 64, 62, 62, 64, 66, 66, 64, 64]],
+    ['Twinkle Twinkle, in D', 2, [62, 62, 69, 69, 71, 71, 69, 67, 67, 66, 66, 64, 64, 62]],
+    ['D major scale', 2, [62, 64, 66, 67, 69, 71, 73, 74]],
+    ['F♯ natural minor scale', 3, [66, 68, 69, 71, 73, 74, 76, 78]],
+  ];
+  let tune = 0, cello = false, first = false, at = 0, wrong = null, miss = 0;
+  M.setup({ page: 'read', hasKey: false });
+  const paint = M.piano($('piano'));
+  const line = () => T[tune][2].map(m => cello ? m - 12 : m);
+  function draw() {
+    const [, key] = T[tune], ms = line();
+    $('paper').innerHTML = M.staff({
+      clef: cello ? 'bass' : 'treble', key, labels: true, gap: 50,
+      cols: ms.map((m, i) => {
+        const l = M.spellIn(m, key), notes = [{ midi: m, l }];
+        if (i === at && wrong !== null && wrong !== m) { notes.push({ midi: wrong, l: M.spellIn(wrong, key), cls: 'oops' }); notes.sort((a, b) => a.midi - b.midi); }
+        return { notes, label: i < at || first ? M.name(l) : i === at ? '?' : '', cls: i < at ? 'done' : i === at ? 'now' : 'todo' };
+      })
+    });
+    $('msg').textContent = at >= ms.length ? (miss ? `Done, with ${miss} wrong ${miss > 1 ? 'notes' : 'note'}.` : 'Done, no wrong notes.') :
+      wrong !== null ? `That was ${M.full(wrong, M.spellIn(wrong, key))}. The pale note shows where it sits.` : 'Play the red note.';
+    const c = $('paper').querySelector('.now'); if (c && at) c.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }
+  const reset = () => { at = 0; wrong = null; miss = 0; M.input.base = cello ? 48 : 60; draw(); $('paper').scrollLeft = 0; };
+  M.listen(e => {
+    paint(e.held);
+    if (e.type !== 'on' || at >= line().length) return;
+    if (e.midi === line()[at]) { at++; wrong = null; } else { wrong = e.midi; miss++; }
+    draw();
+  });
+  $('tune').innerHTML = T.map(([n], i) => `<option value="${i}">${n}</option>`).join('');
+  $('tune').onchange = e => { tune = +e.target.value; e.target.blur(); reset(); };
+  $('names').onclick = e => { first = !first; e.target.setAttribute('aria-pressed', first); draw(); };
+  $('again').onclick = reset;
+  document.querySelectorAll('button[data-i]').forEach(b => b.onclick = () => { cello = b.dataset.i === 'cello'; document.querySelectorAll('button[data-i]').forEach(q => q.setAttribute('aria-pressed', q === b)); reset(); });
+  reset();
+}
+</script>
+</body></html>

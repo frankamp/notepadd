@@ -1,0 +1,276 @@
+// Shared engine for the prototypes. Plain script: everything hangs off `M`.
+// Pitches are spelled as positions on the line of fifths: F=-1 C=0 G=1 ... F#=6, Bb=-2.
+const M = (() => {
+  const mod = (a, n) => ((a % n) + n) % n;
+
+  // ---------- spelling ----------
+  const letter = l => 'FCGDAEB'[mod(l + 1, 7)];
+  const acc = l => Math.floor((l + 1) / 7);
+  const ACC = { '-2': '𝄫', '-1': '♭', 0: '', 1: '♯', 2: '𝄪' };
+  const name = l => letter(l) + (ACC[acc(l)] ?? '');
+  const spellIn = (midi, key) => {
+    for (let l = key - 3; l <= key + 8; l++) if (mod(7 * l, 12) === mod(midi, 12)) return l;
+  };
+  const octave = (midi, l) => Math.floor((midi - acc(l)) / 12) - 1;
+  const step = (midi, l) => octave(midi, l) * 7 + 'CDEFGAB'.indexOf(letter(l));
+  const full = (midi, l) => name(l) + octave(midi, l);
+
+  // ---------- chords ----------
+  // semitones above the root -> distance on the line of fifths
+  const Q = [
+    ['', 'major', { 0: 0, 4: 4, 7: 1 }],
+    ['m', 'minor', { 0: 0, 3: -3, 7: 1 }],
+    ['7', 'dominant seventh', { 0: 0, 4: 4, 7: 1, 10: -2 }],
+    ['maj7', 'major seventh', { 0: 0, 4: 4, 7: 1, 11: 5 }],
+    ['m7', 'minor seventh', { 0: 0, 3: -3, 7: 1, 10: -2 }],
+    ['dim', 'diminished', { 0: 0, 3: -3, 6: -6 }],
+    ['aug', 'augmented', { 0: 0, 4: 4, 8: 8 }],
+    ['sus4', 'suspended fourth', { 0: 0, 5: -1, 7: 1 }],
+    ['sus2', 'suspended second', { 0: 0, 2: 2, 7: 1 }],
+    ['m7♭5', 'half-diminished', { 0: 0, 3: -3, 6: -6, 10: -2 }],
+    ['dim7', 'diminished seventh', { 0: 0, 3: -3, 6: -6, 9: -9 }],
+    ['6', 'major sixth', { 0: 0, 4: 4, 7: 1, 9: 3 }],
+    ['m6', 'minor sixth', { 0: 0, 3: -3, 7: 1, 9: 3 }],
+    ['add9', 'added ninth', { 0: 0, 2: 2, 4: 4, 7: 1 }],
+    ['9', 'dominant ninth', { 0: 0, 2: 2, 4: 4, 7: 1, 10: -2 }],
+    ['maj9', 'major ninth', { 0: 0, 2: 2, 4: 4, 7: 1, 11: 5 }],
+    ['m9', 'minor ninth', { 0: 0, 2: 2, 3: -3, 7: 1, 10: -2 }],
+  ];
+  const INTERVAL = ['octave', 'minor second', 'major second', 'minor third', 'major third', 'perfect fourth',
+    'tritone', 'perfect fifth', 'minor sixth', 'major sixth', 'minor seventh', 'major seventh'];
+
+  function analyse(midis, key = 0) {
+    const ms = [...new Set(midis)].sort((a, b) => a - b);
+    const plain = ms.map(m => ({ midi: m, l: spellIn(m, key) }));
+    if (!ms.length) return { notes: [], name: '', detail: '' };
+    const pcs = [...new Set(ms.map(m => m % 12))];
+    if (pcs.length === 1)
+      return { notes: plain, name: name(plain[0].l), detail: plain.map(n => full(n.midi, n.l)).join(' and ') };
+    if (pcs.length === 2)
+      return { notes: plain, name: pcs.map(p => name(spellIn(p, key))).join(' '), detail: INTERVAL[mod(ms.at(-1) - ms[0], 12)] || 'octave' };
+    for (const root of pcs) { // bass note is tried first
+      const rel = new Set(pcs.map(p => mod(p - root, 12)));
+      const q = Q.find(([, , t]) => Object.keys(t).length === rel.size && [...rel].every(r => r in t));
+      if (!q) continue;
+      let r = spellIn(root, key);
+      const diatonic = r >= key - 1 && r <= key + 5;
+      if (!diatonic && r > 6 && 4 in q[2]) r -= 12; // D♭ major rather than C♯ major
+      const notes = ms.map(m => ({ midi: m, l: r + q[2][mod(m - root, 12)] }));
+      const slash = notes[0].l === r ? '' : '/' + name(notes[0].l);
+      return { notes, name: name(r) + q[0] + slash, detail: `${name(r)} ${q[1]}`, inversion: Object.keys(q[2]).map(Number).indexOf(mod(ms[0] - root, 12)), size: rel.size, chord: true };
+    }
+    return { notes: plain, name: plain.map(n => name(n.l)).join(' '), detail: 'no common chord name' };
+  }
+
+  // Usual fingering for a close-position triad or seventh chord; null when there isn't one.
+  function pianoFingers(a) {
+    const n = a.notes.length;
+    if (!a.chord || n !== a.size || a.notes.at(-1).midi - a.notes[0].midi > 12) return null;
+    if (n === 3) return { right: a.inversion === 1 ? [1, 2, 5] : [1, 3, 5], left: a.inversion === 2 ? [5, 2, 1] : [5, 3, 1] };
+    if (n === 4 && a.inversion === 0) return { right: [1, 2, 3, 5], left: [5, 3, 2, 1] };
+    return null;
+  }
+
+  // ---------- staff ----------
+  const CLEF = {
+    treble: { glyph: '\uE050', at: 2, bottom: 30, sharps: [8, 5, 9, 6, 3, 7, 4], flats: [4, 7, 3, 6, 2, 5, 1] },
+    bass: { glyph: '\uE062', at: 6, bottom: 18, sharps: [6, 3, 7, 4, 1, 5, 2], flats: [2, 5, 1, 4, 0, 3, -1] },
+    tenor: { glyph: '\uE05C', at: 6, bottom: 22, sharps: [2, 6, 3, 7, 4, 8, 5], flats: [5, 8, 4, 7, 3, 6, 2] },
+  };
+  const GLYPH = { '-2': '\uE264', '-1': '\uE260', 0: '\uE261', 1: '\uE262', 2: '\uE263' };
+  const keyAcc = (l, key) => { // accidental the key signature already gives this letter
+    const base = mod(l + 1, 7);
+    return key > 0 && base < key ? 1 : key < 0 && base >= 7 + key ? -1 : 0;
+  };
+
+  // cols: [{notes:[{midi,l,cls}], label, cls}]
+  function staff({ clef = 'grand', key = 0, cols = [], gap = 60, minWidth = 0, labels = false }) {
+    const staves = clef === 'grand' ? [{ ...CLEF.treble, y: 110 }, { ...CLEF.bass, y: 210 }] : [{ ...CLEF[clef], y: 110 }];
+    const x0 = 48 + Math.abs(key) * 10 + 34;
+    const W = Math.max(minWidth, x0 + cols.length * gap);
+    const H = staves.at(-1).y + (labels ? 95 : 60);
+    const t = (x, y, g, c = '') => `<text class="mus ${c}" x="${x}" y="${y}">${g}</text>`;
+    let s = '';
+    for (const st of staves) {
+      for (let i = 0; i < 5; i++) s += `<line class="ln" x1="0" x2="${W}" y1="${st.y - i * 10}" y2="${st.y - i * 10}"/>`;
+      s += t(8, st.y - st.at * 5, st.glyph);
+      const sig = key > 0 ? st.sharps : st.flats;
+      for (let i = 0; i < Math.abs(key); i++) s += t(44 + i * 10, st.y - sig[i] * 5, GLYPH[Math.sign(key)]);
+    }
+    if (staves.length > 1) s += `<line class="ln" x1="0.5" x2="0.5" y1="70" y2="210"/>`;
+    cols.forEach((c, i) => {
+      const cx = x0 + i * gap;
+      let prev = null, shifted = false, columns = [];
+      let g = '';
+      for (const n of c.notes) {
+        const st = staves.length > 1 && n.midi < 60 ? staves[1] : staves[0];
+        const sp = step(n.midi, n.l) - st.bottom, y = st.y - sp * 5;
+        shifted = prev !== null && sp + st.bottom - prev <= 1 && !shifted;
+        prev = sp + st.bottom;
+        const x = cx + (shifted ? 12 : 0);
+        for (let k = -2; k >= sp; k -= 2) g += `<line class="ln" x1="${x - 5}" x2="${x + 17}" y1="${st.y - k * 5}" y2="${st.y - k * 5}"/>`;
+        for (let k = 10; k <= sp; k += 2) g += `<line class="ln" x1="${x - 5}" x2="${x + 17}" y1="${st.y - k * 5}" y2="${st.y - k * 5}"/>`;
+        g += t(x, y, '\uE0A4', 'head ' + (n.cls || ''));
+        if (acc(n.l) !== keyAcc(n.l, key)) {
+          let col = columns.findIndex(top => prev - top >= 6);
+          if (col < 0) col = columns.length;
+          columns[col] = prev;
+          g += t(cx - 13 - col * 11, y, GLYPH[acc(n.l)], 'head ' + (n.cls || ''));
+        }
+      }
+      if (c.label) g += `<text class="lab" x="${cx + 6}" y="${H - 14}">${c.label}</text>`;
+      s += `<g class="col ${c.cls || ''}" data-i="${i}">${g}</g>`;
+    });
+    return `<svg class="staff" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${cols.at(-1)?.label || 'staff'}">${s}</svg>`;
+  }
+
+  // ---------- pitch from audio (YIN), one note at a time ----------
+  function detect(buf, sr, lo = 55, hi = 2100) {
+    let rms = 0;
+    for (const v of buf) rms += v * v;
+    if (Math.sqrt(rms / buf.length) < 0.008) return null;
+    const max = Math.min(Math.floor(sr / lo), buf.length >> 1), min = Math.max(2, Math.floor(sr / hi)), W = buf.length - max;
+    const d = new Float32Array(max + 1);
+    let sum = 0;
+    d[0] = 1;
+    for (let tau = 1; tau <= max; tau++) {
+      let e = 0;
+      for (let i = 0; i < W; i++) { const x = buf[i] - buf[i + tau]; e += x * x; }
+      sum += e;
+      d[tau] = sum ? e * tau / sum : 1;
+    }
+    for (let tau = min; tau < max; tau++) {
+      if (d[tau] >= 0.15) continue;
+      while (tau + 1 < max && d[tau + 1] < d[tau]) tau++;
+      const a = d[tau - 1], b = d[tau], c = d[tau + 1], den = a - 2 * b + c;
+      return sr / (tau + (den ? (a - c) / (2 * den) : 0));
+    }
+    return null;
+  }
+
+  // ---------- input ----------
+  const held = new Map(), listeners = [];
+  const input = { held, latch: false, sound: true, base: 60, cents: null };
+  let ctx;
+  const audio = () => { ctx ||= new AudioContext(); if (ctx.state === 'suspended') ctx.resume(); return ctx; };
+  function tone(midi) {
+    const a = audio(), o = a.createOscillator(), g = a.createGain(), now = a.currentTime;
+    o.type = 'triangle';
+    o.frequency.value = 440 * 2 ** ((midi - 69) / 12);
+    g.gain.setValueAtTime(0, now);
+    g.gain.linearRampToValueAtTime(0.18, now + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 1.6);
+    o.connect(g).connect(a.destination);
+    o.start(); o.stop(now + 1.7);
+  }
+  const emit = (type, midi, src) => listeners.forEach(f => f({ type, midi, src, held: [...held.keys()] }));
+  function on(midi, src = 'screen') {
+    // real playing replaces anything left held on the screen
+    if (src === 'midi' || src === 'mic' || src === 'keys') for (const [m, from] of held) if (from === 'screen' || from === 'silent') held.delete(m);
+    if (held.has(midi)) return;
+    held.set(midi, src);
+    if (input.sound && src !== 'midi' && src !== 'mic' && src !== 'silent') tone(midi);
+    emit('on', midi, src);
+  }
+  function off(midi, src) { if (held.delete(midi)) emit('off', midi, src); }
+  const clear = () => [...held.keys()].forEach(m => off(m));
+  const press = m => { if (input.latch && held.has(m)) off(m, 'unlatch'); else on(m); };
+  const release = m => { if (!input.latch) off(m); };
+
+  function computerKeys() {
+    const K = 'awsedftgyhujkolp;', down = new Map();
+    addEventListener('keydown', e => {
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || /^(SELECT|INPUT)$/.test(e.target.tagName)) return;
+      const k = e.key.toLowerCase(), i = K.indexOf(k);
+      if (k === 'z' || k === 'x') { input.base = Math.min(84, Math.max(24, input.base + (k === 'z' ? -12 : 12))); return; }
+      if (k === 'escape') return clear();
+      if (i < 0) return;
+      down.set(k, input.base + i);
+      on(input.base + i, 'keys');
+    });
+    addEventListener('keyup', e => { const k = e.key.toLowerCase(); if (down.has(k)) { off(down.get(k)); down.delete(k); } });
+    addEventListener('blur', () => { down.clear(); if (!input.latch) clear(); });
+  }
+
+  async function midi(say) {
+    if (!navigator.requestMIDIAccess) return say('This browser has no MIDI. Use Chrome.');
+    try {
+      const a = await navigator.requestMIDIAccess();
+      const hook = () => {
+        const ins = [...a.inputs.values()];
+        ins.forEach(p => p.onmidimessage = ({ data: [s, n, v] }) => {
+          if ((s & 0xf0) === 0x90 && v) on(n, 'midi');
+          else if ((s & 0xf0) === 0x80 || (s & 0xf0) === 0x90) off(n);
+        });
+        say(ins.length ? 'Listening to ' + ins.map(p => p.name).join(', ') : 'No MIDI device found yet. Plug one in.');
+      };
+      a.onstatechange = hook; hook();
+    } catch (e) { say('MIDI was not allowed: ' + e.message); }
+  }
+
+  let mic = null;
+  async function microphone(say) {
+    if (mic) { mic.stop(); mic = null; return say('Microphone off'); }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      const an = audio().createAnalyser(); an.fftSize = 4096;
+      audio().createMediaStreamSource(stream).connect(an);
+      const buf = new Float32Array(an.fftSize);
+      let cur = null, cand = null, n = 0, quiet = 0;
+      const id = setInterval(() => {
+        an.getFloatTimeDomainData(buf);
+        const f = detect(buf, ctx.sampleRate);
+        if (!f) { if (++quiet > 4 && cur !== null) { off(cur); cur = null; } return; }
+        quiet = 0;
+        const x = 69 + 12 * Math.log2(f / 440), m = Math.round(x);
+        input.cents = Math.round((x - m) * 100);
+        n = m === cand ? n + 1 : 1; cand = m;
+        if (n >= 3 && m !== cur) { if (cur !== null) off(cur); cur = m; on(m, 'mic'); }
+        else if (m === cur) emit('tune', m, 'mic');
+      }, 30);
+      mic = { stop() { clearInterval(id); stream.getTracks().forEach(t => t.stop()); if (cur !== null) off(cur); input.cents = null; } };
+      say('Microphone on. One note at a time.');
+    } catch (e) { say('Microphone was not allowed: ' + e.message); }
+  }
+
+  // ---------- shared page furniture ----------
+  const KEYS = [['D♭ / B♭m', -5], ['A♭ / Fm', -4], ['E♭ / Cm', -3], ['B♭ / Gm', -2], ['F / Dm', -1], ['C / Am', 0], ['G / Em', 1], ['D / Bm', 2], ['A / F♯m', 3], ['E / C♯m', 4], ['B / G♯m', 5], ['F♯ / D♯m', 6]];
+  const PAGES = [['mirror', 'Mirror'], ['trail', 'Trail'], ['cello', 'Cello'], ['read', 'Read']];
+  function setup({ page, key = 0, base = 60, hasKey = true, onKey = () => {} }) {
+    input.base = base;
+    const h = document.createElement('header');
+    h.innerHTML = `<nav>${PAGES.map(([p, n]) => `<a href="${p}.html"${p === page ? ' aria-current="page"' : ''}>${n}</a>`).join('')}</nav>
+      <div class="tools">${hasKey ? `<label>Key <select id="key">${KEYS.map(([n, v]) => `<option value="${v}"${v === key ? ' selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
+      <button id="midi">Connect piano (MIDI)</button><button id="mic">Microphone</button><label><input type="checkbox" id="snd" checked> Sound</label></div>
+      <p id="status" role="status">Play with the mouse or the computer keys A to ; (W E T Y U O P are the black keys). Z and X change octave.</p>`;
+    document.body.prepend(h);
+    const $ = i => h.querySelector('#' + i), say = t => $('status').textContent = t;
+    $('midi').onclick = () => midi(say);
+    $('mic').onclick = () => microphone(say);
+    $('snd').onchange = e => input.sound = e.target.checked;
+    if (hasKey) $('key').onchange = e => { e.target.blur(); onKey(+e.target.value); };
+    computerKeys();
+  }
+
+  function piano(el, lo = 36, hi = 84) {
+    const black = m => [1, 3, 6, 8, 10].includes(m % 12);
+    const whites = []; for (let m = lo; m <= hi; m++) if (!black(m)) whites.push(m);
+    const w = 100 / whites.length;
+    let h = '';
+    whites.forEach((m, i) => h += `<button class="wk" data-m="${m}" style="left:${i * w}%;width:${w}%" aria-label="${name(spellIn(m, 0))}${Math.floor(m / 12) - 1}">${m % 12 ? '' : `<small>C${m / 12 - 1}</small>`}</button>`);
+    whites.forEach((m, i) => { if (m < hi && black(m + 1)) h += `<button class="bk" data-m="${m + 1}" style="left:${(i + .68) * w}%;width:${w * .64}%" aria-label="${name(spellIn(m + 1, 0))}${Math.floor(m / 12) - 1}"></button>`; });
+    el.innerHTML = `<div class="keys">${h}</div>`;
+    let cur = null;
+    const up = () => { if (cur !== null) release(cur); cur = null; };
+    el.addEventListener('pointerdown', e => { const k = e.target.closest('[data-m]'); if (k) { e.preventDefault(); cur = +k.dataset.m; press(cur); } });
+    addEventListener('pointerup', up); addEventListener('pointercancel', up);
+    return (midis, marks = {}) => el.querySelectorAll('[data-m]').forEach(k => {
+      const m = +k.dataset.m; k.classList.toggle('lit', midis.includes(m));
+      k.querySelector('b')?.remove();
+      if (marks[m]) k.insertAdjacentHTML('beforeend', `<b>${marks[m]}</b>`);
+    });
+  }
+
+  return { mod, name, full, spellIn, step, analyse, pianoFingers, staff, detect, input, on, off, press, release, clear, setup, piano, listen: f => listeners.push(f) };
+})();
+if (typeof module !== 'undefined') module.exports = M;
