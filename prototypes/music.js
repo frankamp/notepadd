@@ -84,13 +84,13 @@ const M = (() => {
   };
 
   // cols: [{notes:[{midi,l,cls}], label, cls}]
-  function staff({ clef = 'grand', key = 0, cols = [], gap = 60, minWidth = 0, labels = false, guides = [] }) {
+  function staff({ clef = 'grand', key = 0, cols = [], gap = 60, minWidth = 0, labels = false, guides = [], fit = false }) {
     const staves = clef === 'grand' ? [{ ...CLEF.treble, y: 110 }, { ...CLEF.bass, y: 210 }] : [{ ...CLEF[clef], y: 110 }];
     const x0 = 48 + Math.abs(key) * 10 + 34;
     const W = Math.max(minWidth, x0 + cols.length * gap);
     const H = staves.at(-1).y + (labels ? 72 : 60);
     const t = (x, y, g, c = '') => `<text class="mus ${c}" x="${x}" y="${y}">${g}</text>`;
-    let s = '';
+    let s = '', top = 0, low = H; // fit: grow the drawing for notes far off the staff
     for (const st of staves) {
       for (let i = 0; i < 5; i++) s += `<line class="ln" x1="0" x2="${W}" y1="${st.y - i * 10}" y2="${st.y - i * 10}"/>`;
       s += t(8, st.y - st.at * 5, st.glyph);
@@ -112,6 +112,7 @@ const M = (() => {
         shifted = prev !== null && sp + st.bottom - prev <= 1 && !shifted;
         prev = sp + st.bottom;
         const x = cx + (shifted ? 12 : 0);
+        if (fit) { top = Math.min(top, y - 25); low = Math.max(low, y + 25); }
         for (let k = -2; k >= sp; k -= 2) g += `<line class="ln" x1="${x - 5}" x2="${x + 17}" y1="${st.y - k * 5}" y2="${st.y - k * 5}"/>`;
         for (let k = 10; k <= sp; k += 2) g += `<line class="ln" x1="${x - 5}" x2="${x + 17}" y1="${st.y - k * 5}" y2="${st.y - k * 5}"/>`;
         g += t(x, y, '\uE0A4', 'head ' + (n.cls || ''));
@@ -125,7 +126,7 @@ const M = (() => {
       if (c.label) g += `<text class="lab" x="${cx + 6}" y="${H - 14}">${c.label}</text>`;
       s += `<g class="col ${c.cls || ''}" data-i="${i}">${g}</g>`;
     });
-    return `<svg class="staff" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${cols.at(-1)?.label || 'staff'}">${s}</svg>`;
+    return `<svg class="staff" viewBox="0 ${top} ${W} ${low - top}" width="${W}" height="${low - top}" role="img" aria-label="${cols.at(-1)?.label || 'staff'}">${s}</svg>`;
   }
 
   // ---------- pitch from audio (YIN), one note at a time ----------
@@ -243,8 +244,8 @@ const M = (() => {
 
   // ---------- shared page furniture ----------
   const KEYS = [['D♭ / B♭m', -5], ['A♭ / Fm', -4], ['E♭ / Cm', -3], ['B♭ / Gm', -2], ['F / Dm', -1], ['C / Am', 0], ['G / Em', 1], ['D / Bm', 2], ['A / F♯m', 3], ['E / C♯m', 4], ['B / G♯m', 5], ['F♯ / D♯m', 6]];
-  const PAGES = [['mirror', 'Mirror'], ['trail', 'Trail'], ['cello', 'Cello'], ['read', 'Read']];
-  function setup({ page, key = 0, base = 60, hasKey = true, onKey = () => {} }) {
+  const PAGES = [['mirror', 'Mirror'], ['trail', 'Trail'], ['cello', 'Cello'], ['read', 'Read'], ['collect', 'Teach it']];
+  function setup({ page, key = 0, base = 60, hasKey = true, tools = true, onKey = () => {} }) {
     input.base = base;
     const h = document.createElement('header');
     h.innerHTML = `<nav>${PAGES.map(([p, n]) => `<a href="${p}.html"${p === page ? ' aria-current="page"' : ''}>${n}</a>`).join('')}</nav>
@@ -252,6 +253,7 @@ const M = (() => {
       <button id="midi">Connect piano (MIDI)</button><button id="mic">Microphone</button><label><input type="checkbox" id="snd" checked> Sound</label></div>
       <p id="status" role="status">Play with the mouse or the computer keys A to ; (W E T Y U O P are the black keys). Z and X change octave.</p>`;
     document.body.prepend(h);
+    if (!tools) return h.querySelector('.tools').remove(); // the page brings its own controls
     const $ = i => h.querySelector('#' + i), say = t => $('status').textContent = t;
     $('midi').onclick = () => midi(say);
     const toggleMic = async () => { await microphone(say); $('mic').setAttribute('aria-pressed', !!mic); };

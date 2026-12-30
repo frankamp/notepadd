@@ -1,0 +1,9 @@
+[project]
+name = "notepadd-ml"
+version = "0.1.0"
+description = "Piano audio (PCM) in, notes out"
+requires-python = ">=3.11,<3.14"
+dependencies = ["torch>=2.5", "numpy", "soundfile", "scipy", "onnx", "onnxscript", "onnxruntime", "sounddevice"]
+
+[tool.uv]
+package = false

@@ -1,1 +1,5 @@
 .DS_Store
+ml/data/
+ml/.venv/
+ml/runs/
+__pycache__/

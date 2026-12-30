@@ -20,6 +20,7 @@ Open http://localhost:8123 in Chrome. Pages reload when you change a file in `pr
 | Trail | Writes the notation as you play. Click a note to lock it and practise copying it |
 | Cello | Fingerboard, finger numbers and positions beside the staff |
 | Read | A line of music that waits for the right note |
+| Teach it | Records your own piano, key by key, to train the [note model](ml/README.md) |
 
 ## Ways to play
 

@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Teach it your piano</title>
+<link rel="stylesheet" href="style.css">
+<style>
+main { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 16px 5vw; align-content: start; align-items: center; }
+.opts { grid-column: 1 / -1; }
+#staff svg { width: 100%; height: 40vh; }
+#want { font-size: clamp(56px, 9vw, 120px); }
+#say { font-size: 24px; font-weight: 600; margin: 12px 0; min-height: 3em; }
+#say.bad { color: var(--felt); }
+#level { height: 12px; background: var(--rule); border-radius: 6px; overflow: hidden; }
+#bar { height: 100%; width: 0; background: var(--aim); }
+#count { margin: 10px 0; color: var(--soft); }
+.keys .done { background: #a9cdf2; } .keys .bk.done { background: #2c5f94; }
+.keys .aim { background: #d3203f; box-shadow: none; }
+@media (max-width: 700px) { main { grid-template-columns: minmax(0, 1fr); } #staff { display: none; } }
+</style>
+<body>
+<main>
+  <div class="opts">
+    <span role="group" aria-label="What to record"><button data-s="cs">All the Cs</button> <button data-s="keys1">Every key, medium</button> <button data-s="keys0">Soft</button> <button data-s="keys2">Loud</button> <button data-s="chords">Test chords</button></span>
+    <label>Piano <input id="piano-name" value="mine" pattern="[a-z0-9-]{1,30}" size="10" style="font:inherit;padding:7px;border:1px solid var(--rule);border-radius:6px;background:none;color:inherit"></label>
+  </div>
+  <div>
+    <h1 class="big" id="want"></h1>
+    <p id="say" role="status"></p>
+    <div id="level" aria-hidden="true"><div id="bar"></div></div>
+    <p id="count"></p>
+    <div class="opts"><button id="go">Start</button><button id="redo">Redo last</button><button id="keep" disabled>Keep it anyway</button><button id="skip">Skip</button></div>
+  </div>
+  <div id="staff"></div>
+</main>
+<div class="piano" id="piano"></div>
+<script src="music.js"></script><script src="pitch.js"></script><script src="takes.js"></script>
+<script>
+{
+  const $ = i => document.getElementById(i), LOUD = ['softly', 'at a medium level', 'loudly'];
+  M.setup({ page: 'collect', hasKey: false, tools: false });
+  $('status').textContent = 'Records your real piano to teach the note model. Recordings stay on this computer. Click a blue key to hear its take.';
+  const paint = M.piano($('piano'), 21, 108);
+  let section = 'cs', steps = [], at = 0, have = {}, meta = {}, cs = {}, refused = null, running = false, busy = false, catcher = null, ctx, stream, prev = null;
+
+  const pack = p => $('piano-name').value + (p ? '-' + p : '');
+  const url = (p, f) => `/api/takes?pack=${encodeURIComponent(p)}${f ? '&file=' + encodeURIComponent(f) : ''}`;
+  const say = (t, bad) => { $('say').textContent = t; $('say').classList.toggle('bad', !!bad); };
+  const step = () => steps[at];
+  const chosen = () => section.startsWith('keys') ? Takes.steps.keys(+section[4]) : Takes.steps[section]();
+  const text = s => s.midis.map(m => M.name(M.spellIn(m, 0)) + (Math.floor(m / 12) - 1)).join(' ');
+  const saved = s => have[pack(s.pack)]?.has(s.file);
+
+  async function load() {
+    for (const p of ['', 'cs', 'chords']) {
+      const n = pack(p), r = await fetch(url(n)).then(r => r.json()).catch(() => ({ files: [], meta: {} }));
+      have[n] = new Set(r.files); meta[n] = r.meta || {};
+    }
+    cs = {}; // where this piano's own Cs sit, averaged over the way up and the way down
+    for (const t of Object.values(meta[pack('cs')])) if (t.midis && Number.isFinite(t.cents)) (cs[t.midis[0]] ??= []).push(t.cents);
+    for (const m in cs) cs[m] = cs[m].reduce((a, b) => a + b, 0) / cs[m].length;
+    choose(section);
+  }
+  function choose(s) {
+    section = s; steps = chosen(); refused = null; prev = null;
+    at = steps.findIndex(s => !saved(s)); if (at < 0) at = steps.length;
+    draw(); prompt();
+  }
+  function draw() {
+    const s = step(), n = steps.filter(saved).length;
+    document.querySelectorAll('[data-s]').forEach(b => b.setAttribute('aria-pressed', b.dataset.s === section));
+    $('want').textContent = s ? text(s) : 'Done';
+    $('want').classList.toggle('long', !!s && s.midis.length > 2);
+    $('count').textContent = `${n} of ${steps.length} recorded`;
+    $('go').textContent = running ? 'Pause' : n ? 'Continue' : 'Start';
+    $('go').disabled = !s && !running;
+    $('keep').disabled = !refused;
+    $('skip').disabled = !s; $('redo').disabled = !at;
+    const a = s ? M.analyse(s.midis, 0) : { notes: [] };
+    $('staff').innerHTML = M.staff({ cols: s ? [{ notes: a.notes, cls: 'now' }] : [], minWidth: 210, fit: true });
+    paint([], {}, { aim: s ? s.midis : [] });
+    const done = section === 'chords' ? new Set() : new Set(steps.filter(saved).map(s => s.midis[0]));
+    document.querySelectorAll('#piano [data-m]').forEach(k => k.classList.toggle('done', done.has(+k.dataset.m)));
+  }
+  function prompt(lead = '') {
+    const s = step();
+    if (!s) return say(section === 'cs' ? 'Your Cs are recorded. Next, every key from the bottom.' : 'This set is finished.');
+    if (!running) return say(section === 'cs' ? 'Play each C from the bottom up, then back down. This learns how your piano is tuned.' :
+      section === 'chords' ? 'Play each chord together. These are never trained on. They measure how well it really does.' :
+      `Play every key from the bottom up, ${LOUD[section[4]]}. Hold each one until it says to let go.`);
+    say(lead + (s.midis.length > 1 ? 'Play these together and hold.' : section === 'cs' ? 'Play this C and hold.' : at && !lead ? 'Next key up. Hold.' : 'Play this key and hold.'));
+  }
+  async function save(x, sr, info) {
+    const s = step(), p = pack(s.pack);
+    busy = true;
+    const put = async (f, body) => { const r = await fetch(url(p, f), { method: 'PUT', body }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status); };
+    try {
+      await put(s.file, Takes.wav(x, sr));
+      meta[p][s.file] = { midis: s.midis, cents: info.cents, checked: info.checked, at: new Date().toISOString() };
+      await put('takes.json', JSON.stringify(meta[p], null, 1));
+    } catch (e) { busy = false; running = false; draw(); return say('Could not save: ' + e.message + '. Is node serve.js running?', true); }
+    have[p].add(s.file);
+    if (section === 'cs') cs[s.midis[0]] = info.cents;
+    refused = null; prev = info.cents; busy = false;
+    at++; while (step() && saved(step())) at++;
+    if (!step()) await stop();
+    draw();
+    if (!step()) return prompt();
+    const off = Math.round(info.cents);
+    say('Got it, let go.' + (s.midis.length === 1 && Math.abs(off) > 20 && s.midis[0] < 101 ? ` That key is ${Math.abs(off)} cents ${off > 0 ? 'sharp' : 'flat'}, which is fine.` : ''));
+  }
+  function heard(e) {
+    if (e.type === 'ready') return prompt();
+    if (e.type === 'start') return say('Listening, keep holding...');
+    if (e.type === 'quiet') { if (!refused && step()) prompt(); return; }
+    if (busy || !step()) return;
+    const s = step(), sr = ctx.sampleRate;
+    if (e.clipped) return say('Too loud for the microphone. Move the laptop back or turn the input down, then play it again.', true);
+    if (s.midis.length > 1 || section === 'chords') return save(e.x, sr, { cents: null, checked: false });
+    const m = s.midis[0], near = Takes.curve(cs)(m);
+    const expect = section === 'cs' && !Object.keys(cs).length ? 0 : prev !== null && section === 'cs' ? prev : near;
+    const j = Takes.judge(Pitch, e.x, sr, m, expect, section === 'cs' && m < 100);
+    if (j.ok) return save(e.x, sr, { cents: j.cents, checked: m < 101 });
+    refused = { x: e.x, sr, cents: j.cents };
+    draw();
+    const n = Math.abs(j.off);
+    say(n === 12 ? `That sounded an octave too ${j.off > 0 ? 'high' : 'low'}. Try again.` :
+      j.off === 1 && at ? 'That sounded one key too high. Did you skip one? Try again.' :
+      j.off === -1 && at ? 'That sounded like the key before. Move up one and try again.' :
+      n ? `That sounded ${n} key${n > 1 ? 's' : ''} too ${j.off > 0 ? 'high' : 'low'}. Try again.` :
+      'That key is far out of tune. Play it again, or keep it if it was the right key.', true);
+  }
+  async function start() {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+    } catch (e) { return say('The microphone was not allowed: ' + e.message, true); }
+    ctx = new AudioContext();
+    const code = `registerProcessor('tap', class extends AudioWorkletProcessor { constructor() { super(); this.b = new Float32Array(1024); this.n = 0; }
+      process([i]) { if (i[0]) for (const v of i[0]) { this.b[this.n++] = v; if (this.n === 1024) { this.port.postMessage(this.b.slice()); this.n = 0; } } return true; } });`;
+    const u = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+    await ctx.audioWorklet.addModule(u); URL.revokeObjectURL(u);
+    const tap = new AudioWorkletNode(ctx, 'tap', { numberOfOutputs: 0 });
+    catcher = new Takes.Catcher(ctx.sampleRate, 1024, section === 'chords' ? 2.5 : 4);
+    tap.port.onmessage = ({ data }) => {
+      if (!running) return;
+      const e = catcher.feed(data);
+      $('bar').style.width = Math.max(0, Math.min(100, (20 * Math.log10(catcher.level) + 80) * 1.25)) + '%';
+      if (e) heard(e);
+    };
+    ctx.createMediaStreamSource(stream).connect(tap);
+    running = true; draw(); say('Quiet for a moment, listening to the room...');
+  }
+  async function stop() { running = false; stream?.getTracks().forEach(t => t.stop()); await ctx?.close().catch(() => {}); ctx = null; $('bar').style.width = 0; }
+
+  $('go').onclick = async () => { if (running) { await stop(); draw(); prompt(); } else await start(); };
+  $('keep').onclick = () => { if (refused && !busy) save(refused.x, refused.sr, { cents: refused.cents, checked: false }); };
+  $('skip').onclick = () => { refused = null; prev = null; at++; draw(); prompt(); };
+  $('redo').onclick = () => { refused = null; prev = null; at = Math.max(0, at - 1); draw(); prompt('Again. '); };
+  addEventListener('keydown', e => { if (e.key === 'Backspace' && e.target.tagName !== 'INPUT') { e.preventDefault(); $('redo').click(); } });
+  document.querySelectorAll('[data-s]').forEach(b => b.onclick = async () => { await stop(); choose(b.dataset.s); });
+  $('piano-name').onchange = async e => { if (!e.target.checkValidity() || !e.target.value) { e.target.value = 'mine'; } await stop(); load(); };
+  $('piano').onclick = async e => { // hear a take; it becomes the one to redo
+    const k = e.target.closest('.done'); if (!k || running) return;
+    const i = steps.findIndex(s => s.midis[0] === +k.dataset.m && saved(s));
+    new Audio(url(pack(steps[i].pack), steps[i].file)).play();
+    at = i + 1; draw(); say(`Playing your ${text(steps[i])}. Press Redo last to record it again.`);
+  };
+  load();
+}
+</script>
+</body></html>
