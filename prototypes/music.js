@@ -84,11 +84,11 @@ const M = (() => {
   };
 
   // cols: [{notes:[{midi,l,cls}], label, cls}]
-  function staff({ clef = 'grand', key = 0, cols = [], gap = 60, minWidth = 0, labels = false }) {
+  function staff({ clef = 'grand', key = 0, cols = [], gap = 60, minWidth = 0, labels = false, guides = [] }) {
     const staves = clef === 'grand' ? [{ ...CLEF.treble, y: 110 }, { ...CLEF.bass, y: 210 }] : [{ ...CLEF[clef], y: 110 }];
     const x0 = 48 + Math.abs(key) * 10 + 34;
     const W = Math.max(minWidth, x0 + cols.length * gap);
-    const H = staves.at(-1).y + (labels ? 95 : 60);
+    const H = staves.at(-1).y + (labels ? 72 : 60);
     const t = (x, y, g, c = '') => `<text class="mus ${c}" x="${x}" y="${y}">${g}</text>`;
     let s = '';
     for (const st of staves) {
@@ -98,6 +98,10 @@ const M = (() => {
       for (let i = 0; i < Math.abs(key); i++) s += t(44 + i * 10, st.y - sig[i] * 5, GLYPH[Math.sign(key)]);
     }
     if (staves.length > 1) s += `<line class="ln" x1="0.5" x2="0.5" y1="70" y2="210"/>`;
+    for (const n of guides) { // a band at the height of the note being copied
+      const st = staves.length > 1 && n.midi < 60 ? staves[1] : staves[0];
+      s += `<rect class="guide" x="0" width="${W}" y="${st.y - (step(n.midi, n.l) - st.bottom) * 5 - 5}" height="10"/>`;
+    }
     cols.forEach((c, i) => {
       const cx = x0 + i * gap;
       let prev = null, shifted = false, columns = [];
@@ -150,7 +154,7 @@ const M = (() => {
 
   // ---------- input ----------
   const held = new Map(), listeners = [];
-  const input = { held, latch: false, sound: true, base: 60, cents: null };
+  const input = { held, latch: false, sound: true, base: 60, cents: null, deafUntil: 0 };
   let ctx;
   const audio = () => { ctx ||= new AudioContext(); if (ctx.state === 'suspended') ctx.resume(); return ctx; };
   function tone(midi) {
@@ -162,7 +166,9 @@ const M = (() => {
     g.gain.exponentialRampToValueAtTime(0.0001, now + 1.6);
     o.connect(g).connect(a.destination);
     o.start(); o.stop(now + 1.7);
+    input.deafUntil = performance.now() + 1500; // keep the microphone from hearing the app itself
   }
+  const hear = midis => midis.forEach(tone); // sound only: does not count as playing
   const emit = (type, midi, src) => listeners.forEach(f => f({ type, midi, src, held: [...held.keys()] }));
   function on(midi, src = 'screen') {
     // real playing replaces anything left held on the screen
@@ -209,8 +215,9 @@ const M = (() => {
   }
 
   let mic = null;
+  const remember = v => { try { sessionStorage.mic = v; } catch {} };
   async function microphone(say) {
-    if (mic) { mic.stop(); mic = null; return say('Microphone off'); }
+    if (mic) { mic.stop(); mic = null; remember(''); return say('Microphone off'); }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
       const an = audio().createAnalyser(); an.fftSize = 4096;
@@ -219,7 +226,7 @@ const M = (() => {
       let cur = null, cand = null, n = 0, quiet = 0;
       const id = setInterval(() => {
         an.getFloatTimeDomainData(buf);
-        const f = detect(buf, ctx.sampleRate);
+        const f = performance.now() < input.deafUntil ? null : detect(buf, ctx.sampleRate);
         if (!f) { if (++quiet > 4 && cur !== null) { off(cur); cur = null; } return; }
         quiet = 0;
         const x = 69 + 12 * Math.log2(f / 440), m = Math.round(x);
@@ -229,6 +236,7 @@ const M = (() => {
         else if (m === cur) emit('tune', m, 'mic');
       }, 30);
       mic = { stop() { clearInterval(id); stream.getTracks().forEach(t => t.stop()); if (cur !== null) off(cur); input.cents = null; } };
+      remember('1');
       say('Microphone on. One note at a time.');
     } catch (e) { say('Microphone was not allowed: ' + e.message); }
   }
@@ -246,7 +254,10 @@ const M = (() => {
     document.body.prepend(h);
     const $ = i => h.querySelector('#' + i), say = t => $('status').textContent = t;
     $('midi').onclick = () => midi(say);
-    $('mic').onclick = () => microphone(say);
+    const toggleMic = async () => { await microphone(say); $('mic').setAttribute('aria-pressed', !!mic); };
+    $('mic').onclick = toggleMic;
+    try { if (sessionStorage.mic) toggleMic(); } catch {} // stay on across pages and live reloads
+    addEventListener('pointerdown', () => { if (ctx?.state === 'suspended') ctx.resume(); });
     $('snd').onchange = e => input.sound = e.target.checked;
     if (hasKey) $('key').onchange = e => { e.target.blur(); onKey(+e.target.value); };
     computerKeys();
@@ -264,13 +275,14 @@ const M = (() => {
     const up = () => { if (cur !== null) release(cur); cur = null; };
     el.addEventListener('pointerdown', e => { const k = e.target.closest('[data-m]'); if (k) { e.preventDefault(); cur = +k.dataset.m; press(cur); } });
     addEventListener('pointerup', up); addEventListener('pointercancel', up);
-    return (midis, marks = {}) => el.querySelectorAll('[data-m]').forEach(k => {
+    return (midis, marks = {}, { aim = [], last = [] } = {}) => el.querySelectorAll('[data-m]').forEach(k => {
       const m = +k.dataset.m; k.classList.toggle('lit', midis.includes(m));
+      k.classList.toggle('last', last.includes(m)); k.classList.toggle('aim', aim.includes(m));
       k.querySelector('b')?.remove();
       if (marks[m]) k.insertAdjacentHTML('beforeend', `<b>${marks[m]}</b>`);
     });
   }
 
-  return { mod, name, full, spellIn, step, analyse, pianoFingers, staff, detect, input, on, off, press, release, clear, setup, piano, listen: f => listeners.push(f) };
+  return { mod, name, full, spellIn, step, analyse, pianoFingers, staff, detect, input, on, off, hear, press, release, clear, setup, piano, listen: f => listeners.push(f) };
 })();
 if (typeof module !== 'undefined') module.exports = M;

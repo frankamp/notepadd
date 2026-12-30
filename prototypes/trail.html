@@ -2,19 +2,36 @@
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Trail</title>
 <link rel="stylesheet" href="style.css">
 <style>
-main { display: flex; flex-direction: column; justify-content: center; gap: 20px; }
-#paper { overflow-x: auto; padding-block: 24px 8px; }
-#paper svg { zoom: 1.35; }
+main { display: flex; flex-direction: column; gap: 12px; }
+.play { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 440px); align-items: center; }
+#paper { overflow-x: auto; padding-block: 8px; }
+#paper svg { zoom: 1.15; }
+#paper .col { cursor: pointer; }
 .staff .lab { font-size: 15px; }
+#head { border-left: 4px solid var(--felt); padding-left: 20px; }
+#head.locked { border-color: var(--aim); }
+#scratch svg { width: 100%; height: auto; }
+#say { font-size: 22px; font-weight: 600; margin: 0 0 8px; min-height: 1.5em; }
+#meter { position: relative; height: 26px; margin-bottom: 12px; border-bottom: 2px solid var(--rule); visibility: hidden; }
+#meter::before { content: ''; position: absolute; left: 50%; bottom: 0; width: 24px; margin-left: -12px; height: 100%; background: var(--aim); opacity: .25; }
+#needle { position: absolute; bottom: 0; width: 4px; margin-left: -2px; height: 100%; background: var(--felt); }
+@media (max-width: 860px) { .play { grid-template-columns: minmax(0, 1fr); } #head { border-left: 0; border-top: 4px solid var(--felt); padding: 8px 0 0; } }
 </style>
 <body>
 <main>
   <div class="opts">
-    <span role="group" aria-label="Names"><button data-n="show" aria-pressed="true">Names now</button> <button data-n="wait" aria-pressed="false">Names after 2 seconds</button> <button data-n="hide" aria-pressed="false">Names hidden</button></span>
+    <span role="group" aria-label="Names"><button data-n="show">Names now</button> <button data-n="wait">Names after 2 seconds</button> <button data-n="hide">Names hidden</button></span>
     <button id="demo">Play an example</button><button id="undo">Undo</button><button id="clear">Clear</button>
   </div>
-  <div id="paper"></div>
-  <p class="sub" id="hint">With names delayed or hidden, say the name yourself first. Click any note to hear it and see its name.</p>
+  <div class="play">
+    <div id="paper"></div>
+    <section id="head" aria-label="Play head">
+      <div id="scratch"></div>
+      <p id="say" role="status"></p>
+      <div id="meter" aria-hidden="true"><div id="needle"></div></div>
+      <div class="opts"><button id="lock"></button><button id="hear">Hear it</button><button id="next">Next note</button></div>
+    </section>
+  </div>
 </main>
 <div class="piano" id="piano"></div>
 <script src="music.js"></script>
@@ -23,47 +40,107 @@ main { display: flex; flex-direction: column; justify-content: center; gap: 20px
   const $ = i => document.getElementById(i), CHORD_MS = 90;
   const EX = [[54, 57, 61], [66], [69], [73], [50, 54, 57], [74], [57, 61, 64], [73], [52, 56, 59], [71], [54, 57, 61]];
   let key = 3, mode = 'show', demo = [], cols = EX.map(m => ({ midis: m, t: 0, open: false })); // opens on the example
+  let aim = null;      // the locked trail entry being copied
+  let tries = [];      // what was played while locked: {midis, t, hit}
+  let got = new Set(); // chord notes found so far, one at a time, by microphone
+  let hits = 0, last = [];
+  try { // survive a live reload
+    const s = JSON.parse(sessionStorage.trail);
+    ({ key, mode } = s); cols = s.cols.map(c => ({ ...c, t: 0 })); aim = cols[s.aim] || null;
+  } catch {}
+  const save = () => { try { sessionStorage.trail = JSON.stringify({ key, mode, cols, aim: cols.indexOf(aim) }); } catch {} };
+
   M.setup({ page: 'trail', key, onKey: k => { key = k; draw(); } });
-  $('status').textContent = 'The phrase below is an example. Clear it, then play with the mouse, a MIDI piano, or computer keys A to ;';
+  $('status').textContent = 'Click any note in the trail to lock it and practise copying it. Q locks the last thing you played, and unlocks it.';
   const paint = M.piano($('piano'));
+  const keys = () => paint([...M.input.held.keys()], {}, { aim: aim ? aim.midis : [], last });
+  const named = c => mode === 'show' || c.open || (mode === 'wait' && Date.now() - c.t > 1950);
+  const column = (c, cls, label) => { const a = M.analyse(c.midis, key); return { notes: a.notes, cls, label: label ?? (named(c) ? a.name : '?') }; };
+
+  // distance in semitones from the nearest note of the target
+  const miss = m => aim.midis.map(a => m - a).sort((a, b) => Math.abs(a) - Math.abs(b))[0];
+  function verdict() {
+    if (!aim) return cols.length ? 'Lock this to practise it' : 'Play something';
+    const t = tries.at(-1);
+    if (!t) return 'Now play the blue note'.replace('note', aim.midis.length > 1 ? 'notes' : 'note');
+    if (t.hit) return got.size ? `${got.size} of ${aim.midis.length} chord notes found` : `Match. ${hits} so far`;
+    if (t.midis.length > 1 || (aim.midis.length > 1 && !t.mic)) {
+      const right = t.midis.filter(m => aim.midis.includes(m)).length;
+      return `${right} of ${aim.midis.length} right${t.midis.length > right ? `, ${t.midis.length - right} extra` : ''}`;
+    }
+    const d = miss(t.midis[0]), n = Math.abs(d);
+    if (n % 12 === 0) return `Right note, ${n / 12 > 1 ? n / 12 + ' octaves' : 'an octave'} too ${d > 0 ? 'high' : 'low'}`;
+    return `${n} semitone${n > 1 ? 's' : ''} too ${d > 0 ? 'high' : 'low'}`;
+  }
   function draw(follow) {
-    const now = Date.now();
-    $('paper').innerHTML = M.staff({
-      key, labels: true, gap: 64, minWidth: 800,
-      cols: cols.map((c, i) => {
-        const a = M.analyse(c.midis, key);
-        const named = mode === 'show' || c.open || (mode === 'wait' && now - c.t > 1950);
-        return { notes: a.notes, label: named ? a.name : '?', cls: i === cols.length - 1 ? 'now' : '' };
-      })
-    });
+    $('paper').innerHTML = M.staff({ key, labels: true, gap: 64, minWidth: 560, cols: cols.map((c, i) => column(c, c === aim ? 'aim' : !aim && i === cols.length - 1 ? 'now' : '')) });
+    const view = aim ? [column(aim, 'aim'), ...tries.slice(-5).map((t, i, a) => column(t, t.hit ? 'aim' : i === a.length - 1 ? 'now' : 'miss', t.hit ? '✓' : '✗'))]
+      : cols.length ? [column(cols.at(-1), 'now')] : [];
+    $('scratch').innerHTML = M.staff({ key, labels: true, gap: 46, minWidth: 400, cols: view, guides: aim ? M.analyse(aim.midis, key).notes : [] });
+    $('head').classList.toggle('locked', !!aim);
+    $('say').textContent = verdict();
+    $('lock').textContent = aim ? 'Unlock' : 'Lock last note';
+    $('lock').disabled = !cols.length;
+    $('hear').disabled = !cols.length;
+    $('next').disabled = !aim || cols.indexOf(aim) >= cols.length - 1;
+    document.querySelectorAll('[data-n]').forEach(x => x.setAttribute('aria-pressed', x.dataset.n === mode));
     if (follow) $('paper').scrollLeft = 1e6;
+    keys(); save();
+  }
+  function lock(c) { aim = c || null; tries = []; got.clear(); hits = 0; last = []; $('meter').style.visibility = 'hidden'; draw(); }
+
+  function attempt(e) {
+    const mic = e.src === 'mic', chord = aim.midis.length > 1, t = Date.now(), prev = tries.at(-1);
+    if (mic) {
+      const hit = aim.midis.includes(e.midi);
+      if (hit) got.add(e.midi);
+      if (got.size === aim.midis.length) { hits++; got.clear(); }
+      tries.push({ midis: [e.midi], t, hit, mic });
+    } else {
+      const midis = chord ? e.held : [e.midi];
+      // notes added while the others are still down belong to the same try
+      const same = chord && prev && !prev.mic && !prev.hit && prev.midis.every(m => e.held.includes(m));
+      const hit = midis.length === aim.midis.length && midis.every(m => aim.midis.includes(m));
+      if (same) tries.pop();
+      if (hit) hits++;
+      got.clear();
+      tries.push({ midis, t, hit, mic });
+    }
+    if (tries.at(-1).hit && !got.size) aim.open = true; // earned the name
+  }
+  function meter(e) {
+    const on = aim && e.src === 'mic';
+    $('meter').style.visibility = on ? 'visible' : 'hidden';
+    if (!on) return;
+    const semis = miss(e.midi) + M.input.cents / 100; // two semitones either side
+    $('needle').style.left = 50 + Math.max(-2, Math.min(2, semis)) * 24 + '%';
   }
   M.listen(e => {
-    paint(e.held);
+    if (e.type === 'off') return keys();
+    meter(e);
     if (e.type !== 'on') return;
-    const last = cols.at(-1), t = Date.now();
-    if (last && t - last.t < CHORD_MS) last.midis.push(e.midi); else cols.push({ midis: [e.midi], t, open: false });
+    last = e.held.length ? e.held : [e.midi];
+    if (aim) { attempt(e); return draw(); }
+    const c = cols.at(-1), t = Date.now();
+    if (c && e.src !== 'mic' && t - c.t < CHORD_MS) c.midis.push(e.midi); else cols.push({ midis: [e.midi], t, open: false });
     draw(true);
     if (mode === 'wait') setTimeout(draw, 2000);
   });
-  $('paper').onclick = e => {
-    const g = e.target.closest('.col'); if (!g) return;
-    const c = cols[g.dataset.i]; c.open = true;
-    const keep = cols.slice(); // hearing a note again should not write it again
-    M.clear(); c.midis.forEach(m => M.on(m)); cols = keep;
-    setTimeout(() => c.midis.forEach(m => M.off(m)), 500); draw();
-  };
-  document.querySelectorAll('[data-n]').forEach(b => b.onclick = () => {
-    mode = b.dataset.n; cols.forEach(c => c.open = false);
-    document.querySelectorAll('[data-n]').forEach(x => x.setAttribute('aria-pressed', x === b)); draw();
-  });
+
   const stop = () => { demo.forEach(clearTimeout); demo = []; M.clear(); };
+  const toggle = () => { stop(); lock(aim ? null : cols.at(-1)); };
+  $('paper').onclick = e => { const g = e.target.closest('.col'); if (g) { stop(); lock(cols[g.dataset.i]); M.hear(aim.midis); } };
+  $('lock').onclick = toggle;
+  addEventListener('keydown', e => { if (e.key.toLowerCase() === 'q' && !e.repeat && !e.metaKey && !e.ctrlKey) toggle(); });
+  $('hear').onclick = () => M.hear((aim || cols.at(-1)).midis);
+  $('next').onclick = () => { lock(cols[cols.indexOf(aim) + 1]); M.hear(aim.midis); };
+  document.querySelectorAll('[data-n]').forEach(b => b.onclick = () => { mode = b.dataset.n; cols.forEach(c => c.open = false); draw(); });
   $('demo').onclick = () => {
-    stop(); cols = []; draw();
+    stop(); cols = []; lock(null);
     EX.forEach((c, i) => demo.push(setTimeout(() => c.forEach(m => M.on(m)), i * 650), setTimeout(() => c.forEach(m => M.off(m)), i * 650 + 520)));
   };
-  $('undo').onclick = () => { stop(); cols.pop(); draw(); };
-  $('clear').onclick = () => { stop(); cols = []; draw(); };
+  $('undo').onclick = () => { stop(); if (cols.pop() === aim) lock(null); else draw(); };
+  $('clear').onclick = () => { stop(); cols = []; lock(null); };
   draw();
 }
 </script>
