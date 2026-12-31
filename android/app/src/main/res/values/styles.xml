@@ -1,8 +1,11 @@
 <resources>
     <color name="paper">#FFFFFF</color>
     <color name="felt">#B3122D</color>
+    <bool name="light">true</bool>
     <style name="App" parent="@android:style/Theme.DeviceDefault.DayNight">
         <item name="android:windowNoTitle">true</item>
+        <item name="android:windowLightStatusBar">@bool/light</item>
+        <item name="android:windowLightNavigationBar">@bool/light</item>
         <item name="android:windowActionBar">false</item>
     </style>
 </resources>

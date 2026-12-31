@@ -123,6 +123,7 @@ main { display: grid; grid-template-columns: minmax(260px, 380px) minmax(0, 1fr)
   $('pos').className = 'opts';
   group('[data-p]', b => { pos = +b.dataset.p; pick = null; });
   group('[data-c]', b => clef = b.dataset.c);
+  if (M.APP) $('pair').textContent = 'Tap two strings';
   $('pair').onclick = e => { pair = !pair; e.target.setAttribute('aria-pressed', pair); };
   $('flip').onclick = e => { flip = !flip; e.target.setAttribute('aria-pressed', flip); draw(); };
   draw();

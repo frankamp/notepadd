@@ -51,7 +51,7 @@ main { display: flex; flex-direction: column; gap: 12px; }
   const save = () => { try { sessionStorage.trail = JSON.stringify({ key, mode, cols, aim: cols.indexOf(aim) }); } catch {} };
 
   M.setup({ page: 'trail', key, onKey: k => { key = k; draw(); } });
-  $('status').textContent = 'Click any note in the trail to lock it and practise copying it.' + (M.APP ? '' : ' Q locks the last thing you played, and unlocks it.');
+  $('status').textContent = (M.APP ? 'Tap' : 'Click') + ' any note in the trail to lock it and practise copying it.' + (M.APP ? '' : ' Q locks the last thing you played, and unlocks it.');
   const paint = M.piano($('piano'));
   const keys = () => paint([...M.input.held.keys()], {}, { aim: aim ? aim.midis : [], last });
   const named = c => mode === 'show' || c.open || (mode === 'wait' && Date.now() - c.t > 1950);

@@ -63,7 +63,7 @@ output { min-width: 3.2em; font-variant-numeric: tabular-nums; }
   let failed = '', paused = false, ctx, node, mic, info = null, loaded = null, id = 0, plays = [], shown = [], cost = '', guessed = new Set(), sounding = [], mine = [], heard = [];
   const tally = { played: 0, right: 0, wrong: 0, back: 0, ms: [] }, cents = Array.from({ length: 88 }, () => Math.random() * 2 - 1);
 
-  const say = () => status(failed || `${info ? `Model “${info.name}”${info.step ? `, training step ${info.step}` : ''}.` : 'Waiting for a model. It appears here when training saves one.'} ${cost} ${M.APP ? 'Tap the upper piano to play.' : 'Play with the mouse or computer keys A to ;'}`);
+  const say = () => status(failed || `${info ? `Model “${info.name}”${info.step ? `, training step ${info.step}` : ''}.` : M.APP ? 'Loading the model.' : 'Waiting for a model. It appears here when training saves one.'} ${cost} ${M.APP ? 'Tap the upper piano to play.' : 'Play with the mouse or computer keys A to ;'}`);
   const draw = () => {
     const one = ms => { const a = M.analyse(ms, 0); return M.staff({ cols: ms.length ? [{ notes: a.notes, cls: 'now', label: a.name }] : [], minWidth: 210, labels: true, fit: true }); };
     $('mine').innerHTML = one(mine); $('its').innerHTML = one(heard);
