@@ -89,6 +89,16 @@ flowchart LR
 
 **How it learned.** It has never heard a person play. `synth.py` invents random playing on a sampled Yamaha grand, then makes it worse: keys out of tune, room echo, noise, a thin microphone, knocks. Because the program chose the notes, it always knows the right answer.
 
+**How good it is.** Scored on 3,755 invented notes per piano, with the mistuning, echo and noise left in, so this is a hard test. It is not yet a score on real recordings.
+
+| | Yamaha, trained on | Iowa piano, never heard |
+| --- | --- | --- |
+| Struck notes it finds | 95% | 87% |
+| Notes it reports that are real | 87% | 72% |
+| Both combined (F1, 1.0 is perfect) | 0.91 | 0.79 |
+| Three notes struck together, all right and nothing extra | 62% | 31% |
+| Typical time to first answer | 24 ms | 24 ms |
+
 **Where it struggles**
 
 - Pianos unlike the one it learned from. Expect missed and phantom notes. Teaching it your piano (below) is the fix.
