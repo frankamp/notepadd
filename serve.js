@@ -1,7 +1,7 @@
 // Local dev server with live reload. Run: node serve.js
 const http = require('http'), fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, 'prototypes'), PORT = process.env.PORT || 8123;
-const TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
+const TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.wasm': 'application/wasm', '.json': 'application/json' };
 // Reloads on a file change, and also when the server comes back after a restart.
 const CLIENT = `<script>{let lost;const s=new EventSource('/__reload');s.onmessage=()=>location.reload();s.onerror=()=>lost=1;s.onopen=()=>lost&&location.reload()}</script>`;
 const TAKES = path.join(__dirname, 'ml', 'data', 'raw');
@@ -38,7 +38,8 @@ function takes(req, res, url) {
 }
 const open = new Set();
 let timer;
-fs.watch(ROOT, { recursive: true }, () => {
+fs.watch(ROOT, { recursive: true }, (event, name) => {
+  if (name && name.startsWith('models')) return; // the Lab page picks up new models itself
   clearTimeout(timer);
   timer = setTimeout(() => open.forEach(r => r.write('data: reload\n\n')), 80);
 });

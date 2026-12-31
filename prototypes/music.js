@@ -244,7 +244,7 @@ const M = (() => {
 
   // ---------- shared page furniture ----------
   const KEYS = [['D♭ / B♭m', -5], ['A♭ / Fm', -4], ['E♭ / Cm', -3], ['B♭ / Gm', -2], ['F / Dm', -1], ['C / Am', 0], ['G / Em', 1], ['D / Bm', 2], ['A / F♯m', 3], ['E / C♯m', 4], ['B / G♯m', 5], ['F♯ / D♯m', 6]];
-  const PAGES = [['mirror', 'Mirror'], ['trail', 'Trail'], ['cello', 'Cello'], ['read', 'Read'], ['collect', 'Teach it']];
+  const PAGES = [['mirror', 'Mirror'], ['trail', 'Trail'], ['cello', 'Cello'], ['read', 'Read'], ['collect', 'Teach it'], ['lab', 'Lab']];
   function setup({ page, key = 0, base = 60, hasKey = true, tools = true, onKey = () => {} }) {
     input.base = base;
     const h = document.createElement('header');
@@ -285,6 +285,6 @@ const M = (() => {
     });
   }
 
-  return { mod, name, full, spellIn, step, analyse, pianoFingers, staff, detect, input, on, off, hear, press, release, clear, setup, piano, listen: f => listeners.push(f) };
+  return { mod, name, full, spellIn, step, analyse, pianoFingers, staff, detect, input, on, off, hear, computerKeys, midi, press, release, clear, setup, piano, listen: f => listeners.push(f) };
 })();
 if (typeof module !== 'undefined') module.exports = M;

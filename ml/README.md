@@ -3,8 +3,8 @@
 Piano audio (PCM) in, notes out. It reports which keys were struck, when, and when they stop sounding. It knows nothing about chords or keys: naming F♯m is the job of whatever reads its output (`analyse` in `prototypes/music.js`).
 
 - **Input:** 16 kHz mono samples.
-- **Output:** for every 16 ms, 88 onset and 88 sounding probabilities. Frame `t` describes the moment 3 frames (48 ms) earlier. `decode` in `common.py` turns these into notes.
-- It only looks backwards, so it can run live.
+- **Output:** every 16 ms, 88 probabilities each for a quick **guess** (16 to 32 ms after the strike), a **sure** answer (64 to 80 ms after) and what is still **sounding**. `Tracker` in `common.py` turns these into live events: guess, confirm, retract, late.
+- It slides forward: each step takes 16 ms of sound plus a small state, and never reprocesses the past. The state is a few recent frames and, for each key, running averages that fade at learned speeds.
 
 ## Teach it your piano
 
@@ -50,4 +50,5 @@ uv run evaluate.py runs/base.pt --pack iowa
 | `train.py` | Training and fine-tuning. Checks the GPU against the CPU first |
 | `evaluate.py` | Scores on a pack or on your real takes |
 | `transcribe.py` | Notes from a file, or live with `--mic` |
-| `export.py` | ONNX file for the browser |
+| `export.py` | One 16 ms step as an ONNX file for the browser |
+| `publish.py` | Puts a model and two pianos in the Lab page. `--watch` follows training |

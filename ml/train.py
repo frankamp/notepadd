@@ -12,7 +12,7 @@ import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader, IterableDataset, get_worker_info
 
-from common import LOOKAHEAD, RUNS
+from common import GUESS, LOOKAHEAD, RUNS
 from model import Notes
 from synth import Pack, clip
 
@@ -29,10 +29,12 @@ class Clips(IterableDataset):
 
 
 def loss_of(net, x, on, fr):
-    po, pf = (o[:, LOOKAHEAD:] for o in net(x))  # full precision: half gave NaNs on Apple GPUs and saved little
-    a = F.binary_cross_entropy_with_logits(po, on, pos_weight=on.new_tensor(4.0))
-    b = F.binary_cross_entropy_with_logits(pf, fr, pos_weight=on.new_tensor(1.5))
-    return 10 * a + 2 * b
+    guess, sure, sounding = net(x)  # full precision: half gave NaNs on Apple GPUs and saved little
+    T, bce = on.shape[1], F.binary_cross_entropy_with_logits
+    a = bce(guess[:, GUESS:GUESS + T], on, pos_weight=on.new_tensor(4.0))
+    b = bce(sure[:, LOOKAHEAD:], on, pos_weight=on.new_tensor(4.0))
+    c = bce(sounding[:, LOOKAHEAD:], fr, pos_weight=on.new_tensor(1.5))
+    return 8 * a + 8 * b + 2 * c
 
 
 def check_device(net, dev, packs):
@@ -74,7 +76,9 @@ def main():
     RUNS.mkdir(exist_ok=True)
 
     def save():
-        torch.save({"model": {k: v.cpu() for k, v in ema.items()}, "args": vars(a)}, RUNS / f"{a.name}.pt")
+        tmp = RUNS / f"{a.name}.tmp"
+        torch.save({"model": {k: v.cpu() for k, v in ema.items()}, "args": vars(a), "step": i}, tmp)
+        tmp.replace(RUNS / f"{a.name}.pt")
 
     print(f"{sum(q.numel() for q in net.parameters()):,} parameters on {dev}", flush=True)
     check_device(net, dev, [s[0] for s in spec])

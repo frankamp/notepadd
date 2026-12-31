@@ -1,6 +1,9 @@
-"""Export to ONNX for the browser and check that it gives the same answers.
+"""Export one 16 ms step to ONNX for the browser, and check it against the original over a few seconds.
 
-  uv run export.py runs/base.pt      input "pcm" [1, samples], outputs "onset" and "sounding" [1, frames, 88]
+  uv run export.py runs/base.pt
+
+Inputs: "pcm" [1, 256] and state0..N (start them all at zero). Outputs: "guess", "sure", "sounding" [1, 88],
+then next0..N, to be passed back in as the state of the next step.
 """
 import sys
 from pathlib import Path
@@ -13,25 +16,37 @@ from common import HOP
 from evaluate import load
 
 
-class Wrapped(torch.nn.Module):
+class Step(torch.nn.Module):
     def __init__(self, net):
         super().__init__()
         self.net = net
 
-    def forward(self, pcm):
-        a, b = self.net(pcm)
-        return a.sigmoid(), b.sigmoid()
+    def forward(self, pcm, *state):
+        out, new = self.net.step(pcm, list(state))
+        return (*(o[:, 0].sigmoid() for o in out), *new)
 
 
-net = load(sys.argv[1])
-net.portable = True
-net = Wrapped(net).eval()  # the wrapper too: exporting restores each module's own mode
-out = Path(sys.argv[1]).with_suffix(".onnx")
-torch.onnx.export(net, (torch.randn(1, 96 * HOP) * 0.1,), out, input_names=["pcm"], output_names=["onset", "sounding"],
-                  opset_version=17, dynamo=False, dynamic_axes={"pcm": {1: "samples"}, "onset": {1: "frames"}, "sounding": {1: "frames"}})
-x = torch.randn(1, 130 * HOP) * 0.05
-s = ort.InferenceSession(out, providers=["CPUExecutionProvider"])
-with torch.no_grad():
-    want = net(x)
-got = s.run(None, {"pcm": x.numpy()})
-print(f"{out}  {out.stat().st_size / 1e6:.1f} MB, largest difference {max(np.abs(g - w.numpy()).max() for g, w in zip(got, want)):.1e}")
+def export(src, out):
+    net = Step(load(src)).eval()  # the wrapper too: exporting restores each module's own mode
+    state = net.net.start(1)
+    n, path = len(state), Path(out)
+    torch.onnx.export(net, (torch.randn(1, HOP), *state), path, opset_version=17, dynamo=False,
+                      input_names=["pcm", *(f"state{i}" for i in range(n))], output_names=["guess", "sure", "sounding", *(f"next{i}" for i in range(n))])
+    run = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
+    used = {i.name for i in run.get_inputs()}
+    mine, off = [s.numpy() for s in state], 0.0
+    with torch.no_grad():
+        for _ in range(150):
+            x = torch.randn(1, HOP) * 0.05
+            *want, = net(x, *state)
+            feed = {"pcm": x.numpy(), **{f"state{i}": s for i, s in enumerate(mine)}}
+            got = run.run(None, {k: v for k, v in feed.items() if k in used})
+            off = max(off, *(np.abs(g - w.numpy()).max() for g, w in zip(got[:3], want[:3])))
+            state, mine = want[3:], got[3:]
+    print(f"{path}  {path.stat().st_size / 1e6:.1f} MB, {n} states, largest difference {off:.1e}")
+    if off > 1e-4:
+        raise SystemExit("the exported model does not match")
+
+
+if __name__ == "__main__":
+    export(sys.argv[1], Path(sys.argv[1]).with_suffix(".onnx"))

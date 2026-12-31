@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Lab</title>
+<link rel="stylesheet" href="style.css">
+<style>
+main { display: flex; flex-direction: column; gap: 14px; }
+.opts label { display: flex; align-items: center; gap: 8px; }
+input[type=range] { width: 110px; accent-color: var(--felt); }
+output { min-width: 3.2em; font-variant-numeric: tabular-nums; }
+.pair { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3vw; align-items: center; flex: 1; }
+.pair h2 { font-size: 18px; margin: 0; } .pair svg { width: 100%; height: 25vh; }
+#ms { font-size: clamp(56px, 8vw, 110px); font-weight: 700; line-height: 1; letter-spacing: -.03em; }
+#log { list-style: none; margin: 8px 0 0; padding: 0; font-variant-numeric: tabular-nums; min-height: 7.5em; }
+#log .bad { color: var(--felt); }
+.piano .keys { height: clamp(90px, 15vh, 150px); }
+#heard { border-top-color: var(--aim); } #heard button { pointer-events: none; }
+#heard .lit { background: #2b86e0; } #heard .last { background: #a9cdf2; } #heard .bk.last { background: #2c5f94; }
+.tag { padding: 4px 24px; font-weight: 600; }
+@media (max-width: 700px) { .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .tag { padding-inline: 16px; } }
+</style>
+<body>
+<main>
+  <div class="opts">
+    <button id="go">Start</button>
+    <label>Sound <select id="src"><option value="iowa">Iowa piano, never trained on</option><option value="salamander">Yamaha, trained on</option><option value="mic">My microphone</option></select></label>
+    <button id="midi">MIDI piano</button>
+    <label>Out of tune <input type="range" id="tune" min="0" max="40" value="0"><output id="tune-o"></output></label>
+    <label>Noise <input type="range" id="noise" min="0" max="100" value="0"><output id="noise-o"></output></label>
+    <label>Guess at <input type="range" id="guess" min="5" max="95" value="50"><output id="guess-o"></output></label>
+    <label>Sure at <input type="range" id="sure" min="5" max="95" value="50"><output id="sure-o"></output></label>
+  </div>
+  <div class="pair">
+    <div><h2>You played</h2><div id="mine"></div></div>
+    <div><h2>The model heard</h2><div id="its"></div></div>
+    <div><div id="ms">–</div><p class="sub" id="sum"></p><ul id="log"></ul></div>
+  </div>
+</main>
+<div class="tag">You</div><div class="piano" id="piano"></div>
+<div class="tag">Model: pale is a guess, solid is confirmed</div><div class="piano" id="heard"></div>
+<script src="music.js"></script>
+<script>
+{
+  const $ = i => document.getElementById(i), abs = () => performance.timeOrigin + performance.now();
+  M.setup({ page: 'lab', hasKey: false, tools: false });
+  M.input.sound = false; M.computerKeys(); // the page makes its own sound, so the model hears exactly what you do
+  const status = t => $('status').textContent = t;
+  const paintMe = M.piano($('piano'), 21, 108), paintIt = M.piano($('heard'), 21, 108);
+  const worker = new Worker('model-worker.js');
+  let ctx, node, mic, info = null, loaded = null, id = 0, plays = [], shown = [], cost = '', guessed = new Set(), sounding = [], mine = [], heard = [];
+  const tally = { played: 0, right: 0, wrong: 0, back: 0, ms: [] }, cents = Array.from({ length: 88 }, () => Math.random() * 2 - 1);
+
+  const say = () => status(`${info ? `Model “${info.name}”${info.step ? `, training step ${info.step}` : ''}.` : 'Waiting for a model. It appears here when training saves one.'} ${cost} ${ctx ? 'Play with the mouse or computer keys A to ;' : 'Press Start.'}`);
+  const draw = () => {
+    const one = ms => { const a = M.analyse(ms, 0); return M.staff({ cols: ms.length ? [{ notes: a.notes, cls: 'now', label: a.name }] : [], minWidth: 210, labels: true, fit: true }); };
+    $('mine').innerHTML = one(mine); $('its').innerHTML = one(heard);
+    const n = tally.ms.length, mid = [...tally.ms].sort((a, b) => a - b)[n >> 1];
+    $('sum').textContent = n || tally.wrong ? `${tally.right} of ${tally.played} heard, half within ${Math.round(mid)} ms. ${tally.wrong} wrong, ${tally.back} taken back.` : 'Milliseconds from key press to answer';
+    if ($('src').value === 'mic') $('sum').textContent = 'With the microphone there is nothing to compare against.';
+  };
+  const log = (text, bad) => { const li = document.createElement('li'); li.textContent = text; li.className = bad ? 'bad' : ''; $('log').prepend(li); while ($('log').children.length > 5) $('log').lastChild.remove(); };
+  const nm = m => M.full(m, M.spellIn(m, 0));
+  const paint = () => paintIt([...new Set([...sounding, ...heard])].filter(m => !guessed.has(m) && (sounding.includes(m))), {}, { last: [...guessed] });
+
+  M.listen(e => {
+    paintMe(e.held);
+    if (!node || $('src').value === 'mic') return;
+    if (e.type === 'on') {
+      const p = { id: ++id, midi: e.midi, t: abs(), start: null, hit: null };
+      plays.push(p); tally.played++; mine = e.held;
+      node.port.postMessage({ type: 'on', id: p.id, midi: e.midi, gain: 0.55, cents: cents[e.midi - 21] * $('tune').value });
+      setTimeout(() => { if (!p.hit) { log(`${nm(p.midi)} missed`, true); draw(); } plays = plays.filter(q => q !== p); }, 700);
+      draw();
+    } else if (e.type === 'off') node.port.postMessage({ type: 'off', midi: e.midi });
+  });
+  worker.onmessage = ({ data: d }) => {
+    if (d.type === 'error') return status('The model did not load: ' + d.message);
+    if (d.type === 'ready') { info = d.info; return say(); }
+    if (d.type === 'cost') { cost = `Each 16 ms of sound takes ${d.median.toFixed(1)} ms to read, ${d.worst.toFixed(1)} at worst${d.behind > 2 ? `, and it is ${d.behind} steps behind` : ''}.`; return say(); }
+    sounding = d.sounding;
+    for (const [what, m] of d.events) {
+      if (what === 'confirm') { guessed.delete(m); continue; }
+      if (what === 'retract') {
+        guessed.delete(m); heard = heard.filter(k => k !== m);
+        const i = shown.findLastIndex(s => s.midi === m), s = shown[i];
+        if (s) { tally.back++; if (s.play) { tally.right--; s.play.hit = null; tally.ms.splice(tally.ms.indexOf(s.ms), 1); } else tally.wrong--; log(`${nm(m)} taken back`, true); }
+        continue;
+      }
+      if (what === 'guess') guessed.add(m);
+      const p = plays.find(p => p.midi === m && !p.hit), s = { midi: m, play: p, ms: p ? d.at - p.t : 0 };
+      heard = d.at - (shown.at(-1)?.at ?? 0) < 120 ? [...new Set([...heard, m])] : [m];
+      s.at = d.at; shown.push(s); if (shown.length > 50) shown.shift();
+      if (p) {
+        p.hit = s; tally.right++; tally.ms.push(s.ms);
+        $('ms').textContent = Math.round(s.ms) + ' ms';
+        log(`${nm(m)}  ${what === 'guess' ? 'guessed' : 'sure'} in ${Math.round(s.ms)} ms${p.start !== null ? `, using ${Math.round((d.end - p.start) / 16)} ms of sound` : ''}`);
+      } else if ($('src').value === 'mic') log(`${nm(m)}  ${what === 'guess' ? 'guessed' : 'sure'}`);
+      else { tally.wrong++; log(`${nm(m)} was not played`, true); }
+    }
+    paint(); draw();
+  };
+
+  async function bank(name) {
+    const [keys, buf] = await Promise.all([fetch(`models/${name}.json`).then(r => r.json()), fetch(`models/${name}.pcm`).then(r => r.arrayBuffer())]);
+    node.port.postMessage({ type: 'bank', keys, pcm: new Int16Array(buf) });
+  }
+  async function source() {
+    M.clear(); mic?.stream.getTracks().forEach(t => t.stop()); mic?.disconnect(); mic = null;
+    const live = $('src').value === 'mic';
+    try {
+      if (live) {
+        mic = ctx.createMediaStreamSource(await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }));
+        mic.connect(node);
+      } else await bank($('src').value);
+      node.port.postMessage({ type: 'mic', on: live });
+    } catch (e) { status('That sound source did not work: ' + e.message); }
+    draw();
+  }
+  $('go').onclick = async () => {
+    if (ctx) { const on = ctx.state === 'running'; await (on ? ctx.suspend() : ctx.resume()); $('go').textContent = on ? 'Continue' : 'Pause'; return; }
+    ctx = new AudioContext({ sampleRate: 16000, latencyHint: 'interactive' }); // the model's own rate
+    await ctx.audioWorklet.addModule('piano-worklet.js');
+    node = new AudioWorkletNode(ctx, 'piano', { outputChannelCount: [1] });
+    node.port.onmessage = ({ data }) => { const p = plays.find(p => p.id === data.id); if (p) p.start = data.start; };
+    const pipe = new MessageChannel(); // audio thread to model, without going through the page
+    node.port.postMessage({ type: 'port', port: pipe.port1 }, [pipe.port1]);
+    worker.postMessage({ type: 'port', port: pipe.port2 }, [pipe.port2]);
+    node.connect(ctx.destination);
+    $('go').textContent = 'Pause'; knobs(); await source(); say();
+  };
+  function knobs() {
+    $('tune-o').textContent = '±' + $('tune').value + '¢';
+    $('noise-o').textContent = $('noise').value + '%';
+    for (const k of ['guess', 'sure']) $(k + '-o').textContent = $(k).value + '%';
+    worker.postMessage({ type: 'knobs', guess: $('guess').value / 100, sure: $('sure').value / 100 });
+    node?.port.postMessage({ type: 'noise', level: ($('noise').value / 100) ** 2 * 0.3 });
+  }
+  for (const k of ['tune', 'noise', 'guess', 'sure']) { $(k).oninput = knobs; $(k).onchange = e => e.target.blur(); }
+  $('src').onchange = e => { e.target.blur(); if (ctx) source(); draw(); };
+  $('midi').onclick = () => M.midi(status);
+  async function check() { // training publishes new checkpoints while the page is open
+    const m = await fetch('models/model.json').then(r => r.ok ? r.json() : null).catch(() => null);
+    if (m && m.file !== loaded) { loaded = m.file; worker.postMessage({ type: 'model', url: new URL('models/' + m.file, location.href).href, info: m }); }
+  }
+  check(); setInterval(check, 8000);
+  knobs(); say(); draw(); paintMe([]);
+}
+</script>
+</body></html>

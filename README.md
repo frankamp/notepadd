@@ -21,6 +21,7 @@ Open http://localhost:8123 in Chrome. Pages reload when you change a file in `pr
 | Cello | Fingerboard, finger numbers and positions beside the staff |
 | Read | A line of music that waits for the right note |
 | Teach it | Records your own piano, key by key, to train the [note model](ml/README.md) |
+| Lab | Play a keyboard and watch what the note model hears, and how fast. Needs a trained model: see [ml](ml/README.md) |
 
 ## Ways to play
 

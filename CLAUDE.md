@@ -24,10 +24,13 @@ Prototyping the UI in HTML before choosing a stack or building the real app. Dis
 - `prototypes/read.html`: read a line, it waits for the right note
 - `prototypes/collect.html`: guided recording of a real piano, saved to `ml/data/raw/`, to train the note model (`takes.js` hears and tags, `pitch.js` checks the key)
 - `prototypes/fonts/`: Bravura music font (SIL OFL)
+- `prototypes/lab.html`: play generated piano into the note model in the browser (`piano-worklet.js` makes the sound, `model-worker.js` runs the model, `tracker.js` must match `Tracker` in `ml/common.py`)
+- `prototypes/models/`: published models, git-ignored. `prototypes/vendor/`: onnxruntime-web
 - `serve.js`: static files, live reload, and `/api/takes` which saves recordings
 - `ml/`: the note model, PCM in and notes out. Chord naming stays downstream. See `ml/README.md`
 
 ## Note model
+- Speed first: a quick, mostly right answer that is corrected later beats a slower, more accurate one. It must run in real time and never reprocess history.
 - Recordings of Josh's piano live in `ml/data/raw/` (git-ignored). Never delete or overwrite them.
 - torch on Apple GPUs has returned silently wrong results here (matmul on an unfolded view, dilated depthwise convolution, half precision). `train.py` checks the GPU against the CPU at startup: keep that check.
 - The Iowa piano and the test chords are for measuring only. Never train on them.

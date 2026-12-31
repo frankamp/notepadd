@@ -3,3 +3,4 @@ ml/data/
 ml/.venv/
 ml/runs/
 __pycache__/
+prototypes/models/
