@@ -1,8 +1,10 @@
 // Runs the whole note model natively at the pace of real playing, checks every answer against PyTorch, and times it.
 #include <android/log.h>
 #include <jni.h>
+#include <sched.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 #include <atomic>
 #include <string>
 #include "litert/c/litert_common.h"
@@ -15,7 +17,7 @@
 #include "pitch.h"
 
 static constexpr int HOP = 256;
-static std::atomic<bool> halt{false};
+static std::atomic<int> current{0}, percent{0}; // the run that may go on, and how far it is
 static double now() { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
 static std::vector<float> read(const char* path) {
     FILE* f = fopen(path, "rb");
@@ -30,11 +32,32 @@ static std::vector<float> read(const char* path) {
 }
 #define TRY(x) do { if (LiteRtStatus s_ = (x); s_ != kLiteRtStatusOk) return "error " + std::to_string(s_) + " in " #x; } while (0)
 
+// Keep this thread off the slowest and the very biggest cores, or let Android choose again.
+static std::string cores(bool middle) {
+    long speed[64] = {}, lo = 1L << 60, hi = 0;
+    int n = std::min<long>(64, sysconf(_SC_NPROCESSORS_CONF));
+    for (int i = 0; i < n; i++) {
+        std::string p = "/sys/devices/system/cpu/cpu" + std::to_string(i) + "/cpufreq/cpuinfo_max_freq";
+        if (FILE* f = fopen(p.c_str(), "r")) { if (fscanf(f, "%ld", &speed[i]) != 1) speed[i] = 0; fclose(f); }
+        lo = std::min(lo, speed[i]);
+        hi = std::max(hi, speed[i]);
+    }
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    std::string used;
+    for (int i = 0; i < n; i++)
+        if (!middle || (speed[i] > lo && speed[i] < hi)) { CPU_SET(i, &set); used += " " + std::to_string(i); }
+    if (used.empty()) return "Could not tell the cores apart. ";
+    if (sched_setaffinity(0, sizeof set, &set)) return "Android refused the choice of cores. ";
+    return middle ? "Kept on cores" + used + ". " : "";
+}
+
 struct Buffers {
     std::vector<LiteRtTensorBuffer> in, out;
 };
 
-static std::string go(const char* path, const char* libs, const char* pcmPath, const char* wantPath, int unit, int seconds) {
+static std::string go(const char* path, const char* libs, const char* pcmPath, const char* wantPath, int unit, int seconds, int turn) {
+    percent = 0;
     std::vector<float> pcm = read(pcmPath), want = read(wantPath);
     if (pcm.empty() || want.empty()) return "no test sound";
     double t0 = now();
@@ -78,7 +101,8 @@ static std::string go(const char* path, const char* libs, const char* pcmPath, c
     double begin = now() + 20;
     for (int i = 0; i < steps; i++) {
         int k = i % clip;
-        if (halt) return "stopped";
+        if (turn != current) return "stopped";
+        percent = 100 * i / steps;
         if (k == 0) { // the clip starts again: from silence, like the reference
             std::fill(window.begin(), window.end(), 0.f);
             for (LiteRtParamIndex j = 1; j < nin; j++) TRY(LiteRtClearTensorBuffer(b.in[j]));
@@ -117,13 +141,15 @@ static std::string go(const char* path, const char* libs, const char* pcmPath, c
     return s;
 }
 
-extern "C" JNIEXPORT jstring JNICALL Java_io_github_frankamp_notepadd_speed_MainActivity_run(JNIEnv* e, jclass, jstring m, jstring l, jstring p, jstring w, jint unit, jint seconds) {
+extern "C" JNIEXPORT jstring JNICALL Java_io_github_frankamp_notepadd_speed_MainActivity_run(JNIEnv* e, jclass, jstring m, jstring l, jstring p, jstring w, jint unit, jint seconds, jint turn) {
     auto c = [&](jstring s) { return std::string(e->GetStringUTFChars(s, nullptr)); };
-    return e->NewStringUTF(go(c(m).c_str(), c(l).c_str(), c(p).c_str(), c(w).c_str(), unit, seconds).c_str());
+    std::string where = cores(unit == 8); // 8 is the processor again, on the middle cores
+    return e->NewStringUTF((where + go(c(m).c_str(), c(l).c_str(), c(p).c_str(), c(w).c_str(), unit == 8 ? 1 : unit, seconds, turn)).c_str());
 }
 
-extern "C" JNIEXPORT void JNICALL Java_io_github_frankamp_notepadd_speed_MainActivity_stop(JNIEnv*, jclass, jboolean now) { halt = now; }
+extern "C" JNIEXPORT void JNICALL Java_io_github_frankamp_notepadd_speed_MainActivity_allow(JNIEnv*, jclass, jint turn) { current = turn; }
+extern "C" JNIEXPORT jint JNICALL Java_io_github_frankamp_notepadd_speed_MainActivity_percent(JNIEnv*, jclass) { return percent; }
 
 #ifdef COMMAND_LINE // speed model folder pcm.f32 want.f32 unit(1 cpu, 2 gpu, 4 tpu) seconds
-int main(int, char** v) { puts(go(v[1], v[2], v[3], v[4], atoi(v[5]), atoi(v[6])).c_str()); }
+int main(int, char** v) { puts(go(v[1], v[2], v[3], v[4], atoi(v[5]), atoi(v[6]), 0).c_str()); }
 #endif

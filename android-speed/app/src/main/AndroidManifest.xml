@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- No permissions at all: no microphone, no internet. It plays nothing. -->
-    <application android:label="notepadd speed test" android:allowBackup="false">
+    <application android:label="notepadd speed test" android:allowBackup="false" android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
         <uses-native-library android:name="libOpenCL.so" android:required="false" />
         <uses-native-library android:name="libOpenCL-pixel.so" android:required="false" />
         <uses-native-library android:name="libedgetpu_litert.so" android:required="false" />
