@@ -30,9 +30,22 @@ Open http://localhost:8123 in Chrome. Pages reload when you change a file in `pr
 - **Microphone:** click Microphone and allow it. It hears one note at a time for now, so chords need MIDI.
 - **MIDI piano:** plug it in, then click Connect piano. Safari does not support this.
 
-## Train the note model
+## The note model
 
-The model that listens to the piano is in [`ml/`](ml/README.md), with its weights. You do not need this to use the app.
+A small neural network listens to a piano and says which keys were struck, first as a quick guess about 25 ms after the strike, then a surer answer about 50 ms later. Try it in the Lab, or from the command line:
+
+```sh
+cd ml
+uv run notes.py demo.flac                      # a table of notes
+uv run notes.py mic                            # live from your microphone
+uv run notes.py song.wav -f midi -o song.mid   # also json, csv and raw probabilities
+```
+
+[How it works, every option, and teaching it your own piano](ml/README.md)
+
+### Train it yourself
+
+You do not need this to use the app.
 
 ```sh
 cd ml
@@ -42,6 +55,6 @@ uv run train.py --name base    # about an hour on an M1 Max
 
 ## Credits
 
-- Piano sounds: [Salamander Grand Piano](https://github.com/sfzinstruments/SalamanderGrandPiano) by Alexander Holm, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), and the [University of Iowa Musical Instrument Samples](https://theremin.music.uiowa.edu/MIS.html). Both shortened and resampled for the Lab.
+- Piano sounds: [Salamander Grand Piano](https://github.com/sfzinstruments/SalamanderGrandPiano) by Alexander Holm, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) (also heard in `ml/demo.flac`), and the [University of Iowa Musical Instrument Samples](https://theremin.music.uiowa.edu/MIS.html). Both shortened and resampled for the Lab.
 - Music font: [Bravura](https://github.com/steinbergmedia/bravura) by Steinberg, SIL Open Font License.
 - [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) by Microsoft, MIT.

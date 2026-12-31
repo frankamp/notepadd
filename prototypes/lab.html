@@ -17,6 +17,7 @@ output { min-width: 3.2em; font-variant-numeric: tabular-nums; }
 #heard { border-top-color: var(--aim); } #heard button { pointer-events: none; }
 #heard .lit { background: #2b86e0; } #heard .last { background: #a9cdf2; } #heard .bk.last { background: #2c5f94; }
 .tag { padding: 0 24px; font-weight: 600; }
+#about { padding: 14px 24px 28px; } #about summary { cursor: pointer; font-weight: 600; font-size: 18px; min-height: 32px; } #about div { columns: 2 340px; column-gap: 48px; max-width: 1100px; } #about p { margin: 10px 0; break-inside: avoid; } #about a { color: var(--felt); }
 @media (max-width: 700px) { .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .tag { padding-inline: 16px; } }
 </style>
 <body>
@@ -39,6 +40,17 @@ output { min-width: 3.2em; font-variant-numeric: tabular-nums; }
 </main>
 <div class="tag">You</div><div class="piano" id="piano"></div>
 <div class="tag">Model: pale is a guess, solid is confirmed</div><div class="piano" id="heard"></div>
+<details id="about"><summary>How does it work?</summary>
+  <div>
+    <p><b>It only gets sound.</b> Your key press makes piano audio. The model hears that audio, never which key you pressed, and has to work the notes out.</p>
+    <p><b>It listens in 16 ms slices.</b> In each one it measures how loud 291 pitches are, then lines up every key with its overtones. A single string sounds many pitches at once, so this is how it tells a real note from the echo of a lower one.</p>
+    <p><b>It answers twice.</b> A quick guess (pale) comes after 16 to 32 ms of sound, and a surer answer (solid) after 64 to 80. If the second disagrees, the guess is taken back.</p>
+    <p><b>It remembers what is ringing.</b> Each key keeps a fading memory, so a held note is not mistaken for a new one. Old sound is never gone over again, which is why thinking takes about 2 ms.</p>
+    <p><b>It learned from made-up playing</b> on the sampled Yamaha: random notes, out of tune, in noisy rooms. That is why it does better on the Yamaha than on the Iowa piano. Phantom high notes are usually overtones it took for keys.</p>
+    <p><b>Guess at</b> lower answers sooner, with more wrong notes. <b>Sure at</b> higher leaves fewer wrong notes, and misses more.</p>
+    <p>To use it outside this page, from files, a microphone or your own program: <a href="https://github.com/frankamp/notepadd/blob/main/ml/README.md">command line guide</a>.</p>
+  </div>
+</details>
 <script src="music.js"></script>
 <script>
 {
