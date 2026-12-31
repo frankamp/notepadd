@@ -22,11 +22,12 @@ main { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap:
 </main>
 <div class="piano" id="piano"></div>
 <script src="music.js"></script>
+<script src="bow.js"></script>
 <script>
 {
   const $ = i => document.getElementById(i);
   let key = 0, hand = 'right', shown = [54, 57, 61]; // opens on F♯m
-  M.setup({ page: 'mirror', onKey: k => { key = k; draw(); } });
+  M.setup({ page: 'mirror', ears: true, onKey: k => { key = k; draw(); } });
   const paint = M.piano($('piano'));
   function draw() {
     const a = M.analyse(shown, key), f = M.pianoFingers(a);
@@ -40,7 +41,16 @@ main { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap:
     paint(shown, marks);
   }
   // The last thing played stays up after release, so there is time to look at it.
-  M.listen(e => { if (e.type === 'on' || e.src === 'unlatch') { shown = e.held; draw(); } });
+  // By microphone the old chord is still fading when the new one starts, so what stops just after a note is taken out.
+  let struck = 0;
+  M.listen(e => {
+    if (e.type === 'on') struck = Date.now();
+    const fading = e.type === 'off' && e.src === 'mic' && Date.now() - struck < 400 && e.held.length;
+    if (e.type === 'retract') shown = shown.filter(m => m !== e.midi);
+    else if (e.type === 'on' || e.src === 'unlatch' || fading) shown = e.held;
+    else return;
+    draw();
+  });
   $('latch').onclick = e => { M.input.latch = !M.input.latch; e.target.setAttribute('aria-pressed', M.input.latch); if (!M.input.latch) M.clear(); };
   $('clear').onclick = () => { M.clear(); shown = []; draw(); };
   document.querySelectorAll('[data-hand]').forEach(b => b.onclick = () => {

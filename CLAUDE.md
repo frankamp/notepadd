@@ -22,6 +22,7 @@ Prototyping the UI in HTML before choosing a stack or building the real app. Dis
 - `prototypes/mirror.html`: piano, what you are playing now
 - `prototypes/trail.html`: notation that writes itself as you play
 - `prototypes/cello.html`: fingerboard, fingers and positions, one string or two
+- By microphone, Mirror and Trail use the note model for a piano (chords; `pianoEar` in `music.js`, a wrong quick guess comes back as a `retract` event) and `bow.js` for a cello, chosen beside the Microphone button. Read still hears one note at a time
 - `prototypes/bow.js`: hears one or two bowed strings from their overtones (the note model is piano only). An octave across two strings is reported as its lower note
 - `prototypes/read.html`: read a line, it waits for the right note
 - `prototypes/collect.html`: guided recording of a real piano, saved to `ml/data/raw/`, to train the note model (`takes.js` hears and tags, `pitch.js` checks the key)
@@ -29,6 +30,7 @@ Prototyping the UI in HTML before choosing a stack or building the real app. Dis
 - `prototypes/lab.html`: play generated piano into the note model in the browser (`synth.js` is the piano, played by `piano-worklet.js` for the speakers and by `model-worker.js` for the model, `tracker.js` must match `Tracker` in `ml/common.py`)
 - `prototypes/models/`: `release.*` is the one shared model, `live.*` follows training and is git-ignored. Weights in `ml/weights/`, one version only. The browser rebuilds the fixed tables in `tables.js`, which must match `bank()` in `ml/model.py`. `prototypes/vendor/`: onnxruntime-web
 - `android/`: the Android app, one Java activity showing the pages of `prototypes/` offline in a WebView (`M.APP` is true there; Teach it is left out because it needs `serve.js`). Build with `./gradlew assembleDebug` and Java 17
+- `android-speed/`: a separate test app that times the model natively, not part of notepadd
 - `serve.js`: static files, live reload, and `/api/takes` which saves recordings
 - `ml/`: the note model, PCM in and notes out. Chord naming stays downstream. See `ml/README.md`
 

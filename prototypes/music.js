@@ -158,7 +158,7 @@ const M = (() => {
 
   // ---------- input ----------
   const held = new Map(), listeners = [];
-  const input = { held, latch: false, sound: true, base: 60, cents: null, tune: {}, finder: null, deafUntil: 0 };
+  const input = { held, latch: false, sound: true, base: 60, cents: null, tune: {}, finder: null, ear: null, deafUntil: 0 };
   let ctx;
   const audio = () => { ctx ||= new AudioContext(); if (ctx.state === 'suspended') ctx.resume(); return ctx; };
   function tone(midi) {
@@ -218,12 +218,72 @@ const M = (() => {
     } catch (e) { say('MIDI was not allowed: ' + e.message); }
   }
 
+  // The note model, for pianos: hears chords. Its first answer is a quick guess; a wrong one comes back as 'retract'.
+  // It runs in a worker at its own 16 kHz and is kept once loaded, so turning the microphone on again is instant.
+  let ear = null;
+  function pianoEar() {
+    return ear ||= (async () => {
+      const c = new AudioContext({ sampleRate: 16000, latencyHint: 'interactive' }), worker = new Worker('model-worker.js');
+      addEventListener('pointerdown', () => { if (mic && c.state === 'suspended') c.resume(); });
+      for (const f of ['synth.js', 'piano-worklet.js']) await c.audioWorklet.addModule(f);
+      const node = new AudioWorkletNode(c, 'piano', { outputChannelCount: [1] }), pipe = new MessageChannel();
+      node.port.postMessage({ type: 'port', port: pipe.port1 }, [pipe.port1]);
+      worker.postMessage({ type: 'port', port: pipe.port2 }, [pipe.port2]);
+      node.connect(c.destination); // silent in microphone mode, but it keeps the audio running
+      const info = await (await fetch('models/release.json')).json();
+      await new Promise((ok, no) => {
+        worker.onmessage = ({ data: d }) => { if (d.type === 'ready') ok(); if (d.type === 'error') no(new Error(d.message)); };
+        worker.postMessage({ type: 'model', url: new URL('models/' + info.file, location.href).href, info });
+      });
+      return { ctx: c, worker, node };
+    })().catch(e => { ear = null; throw e; });
+  }
+  function hearPiano({ ctx: c, worker, node }, stream) {
+    const from = c.createMediaStreamSource(stream), mine = new Map(); // note -> { t: when struck, heard: has rung clearly }
+    let ringing = [], firm = [];
+    const takeBack = m => { if (mine.delete(m) && held.delete(m)) emit('retract', m, 'mic'); };
+    // A real note rings clearly within a tenth of a second. Dropping those that do not removes over a third of the wrong ones.
+    const tidy = () => { for (const [m, n] of mine) {
+      if (firm.includes(m)) n.heard = true;
+      if (!n.heard) { if (performance.now() - n.t > 130) takeBack(m); }
+      else if (!ringing.includes(m)) { mine.delete(m); off(m, 'mic'); }
+    } };
+    worker.onmessage = ({ data: d }) => {
+      if (d.type !== 'heard') return;
+      ({ sounding: ringing, firm } = d);
+      for (const [what, m] of d.events) {
+        if (what === 'retract') takeBack(m);
+        else if (what !== 'confirm' && performance.now() >= input.deafUntil) { held.delete(m); mine.set(m, { t: performance.now(), heard: false }); on(m, 'mic'); }
+      }
+      tidy();
+    };
+    c.resume();
+    from.connect(node);
+    node.port.postMessage({ type: 'mic', on: true });
+    worker.postMessage({ type: 'source', name: 'mic' });
+    const id = setInterval(tidy, 40);
+    return () => {
+      clearInterval(id); worker.onmessage = null; from.disconnect();
+      node.port.postMessage({ type: 'mic', on: false }); worker.postMessage({ type: 'source', name: 'off' }); c.suspend();
+      mine.forEach((_, m) => off(m, 'mic'));
+    };
+  }
+
   let mic = null;
   const remember = v => { try { sessionStorage.mic = v; } catch {} };
   async function microphone(say) {
     if (mic) { mic.stop(); mic = null; remember(''); return say('Microphone off'); }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      if (input.ear === 'piano') {
+        say('Loading the note model');
+        let stop;
+        try { stop = hearPiano(await pianoEar(), stream); } catch (e) { stream.getTracks().forEach(t => t.stop()); return say('The note model did not load: ' + e.message); }
+        mic = { stop() { stream.getTracks().forEach(t => t.stop()); stop(); } };
+        input.cents = null;
+        remember('1');
+        return say('Microphone on. Listening for a piano, single notes or chords.');
+      }
       const an = audio().createAnalyser(); an.fftSize = input.finder ? 8192 : 4096;
       audio().createMediaStreamSource(stream).connect(an);
       const buf = new Float32Array(an.fftSize);
@@ -266,19 +326,26 @@ const M = (() => {
   const KEYS = [['D♭ / B♭m', -5], ['A♭ / Fm', -4], ['E♭ / Cm', -3], ['B♭ / Gm', -2], ['F / Dm', -1], ['C / Am', 0], ['G / Em', 1], ['D / Bm', 2], ['A / F♯m', 3], ['E / C♯m', 4], ['B / G♯m', 5], ['F♯ / D♯m', 6]];
   const APP = typeof location !== 'undefined' && location.hostname === 'appassets.androidplatform.net'; // inside the Android app
   const PAGES = [['mirror', 'Mirror'], ['trail', 'Trail'], ['cello', 'Cello'], ['read', 'Read'], ['collect', 'Teach it'], ['lab', 'Lab']].filter(([p]) => !APP || p !== 'collect'); // recording needs serve.js
-  function setup({ page, key = 0, base = 60, hasKey = true, tools = true, onKey = () => {} }) {
+  function setup({ page, key = 0, base = 60, hasKey = true, tools = true, ears = false, onKey = () => {} }) {
     input.base = base;
     const h = document.createElement('header');
     h.innerHTML = `<nav>${PAGES.map(([p, n]) => `<a href="${p}.html"${p === page ? ' aria-current="page"' : ''}>${n}</a>`).join('')}</nav>
       <div class="tools">${hasKey ? `<label>Key <select id="key">${KEYS.map(([n, v]) => `<option value="${v}"${v === key ? ' selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
-      <button id="midi">Connect piano (MIDI)</button><button id="mic">Microphone</button><label><input type="checkbox" id="snd" checked> Sound</label></div>
+      <button id="midi">Connect piano (MIDI)</button><button id="mic">Microphone</button>${ears ? '<select id="ear" aria-label="The microphone listens to a"><option value="piano">hears piano</option><option value="cello">hears cello</option></select>' : ''}<label><input type="checkbox" id="snd" checked> Sound</label></div>
       <p id="status" role="status">${APP ? 'Tap the keys, or turn on the microphone and play.' : 'Play with the mouse or the computer keys A to ; (W E T Y U O P are the black keys). Z and X change octave.'}</p>`;
     document.body.prepend(h);
     if (!tools) return h.querySelector('.tools').remove(); // the page brings its own controls
     const $ = i => h.querySelector('#' + i), say = t => $('status').textContent = t;
     $('midi').onclick = () => midi(say);
-    const toggleMic = async () => { await microphone(say); $('mic').setAttribute('aria-pressed', !!mic); };
+    let busy = Promise.resolve(); // one change at a time: turning on takes a moment
+    const toggleMic = () => busy = busy.then(async () => { await microphone(say); $('mic').setAttribute('aria-pressed', !!mic); });
     $('mic').onclick = toggleMic;
+    if (ears) { // the note model knows pianos only; bow.js knows the cello
+      const choose = v => { input.ear = v; input.finder = v === 'cello' ? Bow.hear : null; $('ear').value = v; try { localStorage.ear = v; } catch {} };
+      let was = 'piano'; try { was = localStorage.ear || was; } catch {}
+      choose(was);
+      $('ear').onchange = e => { const v = e.target.value; e.target.blur(); busy.then(() => { const on = !!mic; if (on) toggleMic(); busy.then(() => { choose(v); if (on) toggleMic(); }); }); };
+    }
     try { if (sessionStorage.mic) toggleMic(); } catch {} // stay on across pages and live reloads
     let back = false; // in the app, let go of the microphone while something else is on screen
     if (APP) document.addEventListener('visibilitychange', () => {

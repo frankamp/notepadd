@@ -5,7 +5,7 @@ ort.env.wasm.numThreads = 1;
 ort.env.wasm.wasmPaths = new URL('vendor/', location.href).href;
 const bytes = n => new Uint8Array(table(n).buffer);
 const now = () => performance.timeOrigin + performance.now();
-let session, state, tracker = new Tracker(), queue = [], busy = false, sounding = null, cost = [];
+let session, state, tracker = new Tracker(), queue = [], busy = false, sounding = null, firm = '', cost = [];
 let source = 'off', synth = new Synth(), zero = 0, noise = 0, clock = null, micCount = 0;
 
 const fresh = () => {
@@ -14,7 +14,7 @@ const fresh = () => {
   frames.forEach((n, i) => s['state' + (i + 1)] = new ort.Tensor('float32', new Float32Array(80 * n * 88), [1, 80, n, 88]));
   return s;
 };
-function reset() { queue = []; if (session) state = fresh(); sounding = null; tracker = new Tracker(tracker.guess, tracker.sure); }
+function reset() { queue = []; if (session) state = fresh(); sounding = null; firm = ''; tracker = new Tracker(tracker.guess, tracker.sure); }
 function tick() { // make every whole step of sound that time has reached
   const due = (now() - zero) * 16;
   if (due - synth.count > 16000) { zero += (due - synth.count) / 16; return; } // the computer slept: do not race to catch up
@@ -38,9 +38,11 @@ async function run() {
     cost.push(performance.now() - t);
     const events = tracker.step(out.guess.data, out.sure.data), on = [];
     out.sounding.data.forEach((p, k) => { if (p > (sounding?.has(k) ? 0.3 : 0.5)) on.push(k); });
-    const changed = !sounding || on.length !== sounding.size || on.some(k => !sounding.has(k));
-    sounding = new Set(on);
-    if (events.length || changed) postMessage({ type: 'heard', events, sounding: on.map(k => k + 21), end, at: now() });
+    const surely = []; // ringing without doubt: a struck note that never gets here was most likely imagined
+    out.sounding.data.forEach((p, k) => { if (p > 0.7) surely.push(k + 21); });
+    const changed = surely.join() !== firm || !sounding || on.length !== sounding.size || on.some(k => !sounding.has(k));
+    sounding = new Set(on); firm = surely.join();
+    if (events.length || changed) postMessage({ type: 'heard', events, sounding: on.map(k => k + 21), firm: surely, end, at: now() });
     if (cost.length === 60) { cost.sort((a, b) => a - b); postMessage({ type: 'cost', median: cost[30], worst: cost[59], behind: queue.length }); cost = []; }
   }
   busy = false;
