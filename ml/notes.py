@@ -12,6 +12,7 @@
 """
 import argparse
 import csv
+import itertools
 import json
 import queue
 import struct
@@ -71,7 +72,7 @@ def from_mic(device):
     q = queue.Queue()
     with sd.InputStream(samplerate=SR, channels=1, blocksize=HOP, latency="low", device=device, callback=lambda d, *_: q.put(d[:, 0].copy())):
         print("Listening. Ctrl-C to stop.", file=sys.stderr)
-        yield from check_mic(iter(q.get, None))
+        yield from check_mic(q.get() for _ in itertools.count())
 
 
 def check_mic(blocks):
