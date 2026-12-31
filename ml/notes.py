@@ -71,8 +71,24 @@ def from_mic(device):
     q = queue.Queue()
     with sd.InputStream(samplerate=SR, channels=1, blocksize=HOP, latency="low", device=device, callback=lambda d, *_: q.put(d[:, 0].copy())):
         print("Listening. Ctrl-C to stop.", file=sys.stderr)
-        while True:
-            yield q.get()
+        yield from check_mic(iter(q.get, None))
+
+
+def check_mic(blocks):
+    """Pass the sound on, but say so when there is nothing in it."""
+    loudest, told = 0.0, False
+    for n, x in enumerate(blocks, 1):
+        loudest = max(loudest, float(np.abs(x).max()))
+        t = n * HOP / SR
+        if not told and t >= 2 and loudest == 0:
+            told = True
+            print("\nThe microphone is sending pure silence, which means this terminal is not allowed to use it.\n"
+                  "On a Mac: System Settings > Privacy & Security > Microphone, switch on your terminal app,\n"
+                  "then quit and reopen it. Or pick another microphone: --devices, then --device.", file=sys.stderr)
+        elif not told and t >= 6 and loudest < 0.001:
+            told = True
+            print("Very quiet so far. Move closer, or raise the input level in System Settings > Sound.", file=sys.stderr)
+        yield x
 
 
 def midi_file(notes):

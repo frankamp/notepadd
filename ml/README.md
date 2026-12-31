@@ -31,6 +31,8 @@ Start, end, note, and how sure it is. That clip is played on the piano it was tr
 | The microphone | `uv run notes.py mic`. Pick one with `--devices` and `--device` |
 | Another program | `ffmpeg -v error -i video.mp4 -ac 1 -ar 16000 -f s16le - \| uv run notes.py -` |
 
+If the microphone gives nothing on a Mac, allow your terminal app under System Settings > Privacy & Security > Microphone, then quit and reopen it.
+
 On stdin it expects raw samples: 16 kHz, mono, 16-bit little-endian.
 
 ### Ways to get notes out
