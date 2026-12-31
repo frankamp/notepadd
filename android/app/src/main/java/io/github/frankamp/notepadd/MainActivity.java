@@ -33,11 +33,13 @@ public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String HOME = "https://" + HOST + "/trail.html";
     private static final int ASK_MIC = 1;
+    static final int ASK_EARS = 2;
     private static final Map<String, String> TYPES = Map.of(
             "html", "text/html", "js", "text/javascript", "mjs", "text/javascript", "css", "text/css",
             "json", "application/json", "wasm", "application/wasm", "woff2", "font/woff2", "txt", "text/plain");
 
     private WebView web;
+    private Ears ears;
     private PermissionRequest waiting;
 
     @Override
@@ -54,6 +56,8 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(false);
         web.setWebViewClient(new Pages());
         web.setWebChromeClient(new Permissions());
+        ears = new Ears(this, web);
+        web.addJavascriptInterface(ears, "Phone"); // only our own pages open here, everything else goes to the browser
         FrameLayout frame = new FrameLayout(this);
         frame.addView(web);
         frame.setOnApplyWindowInsetsListener((v, all) -> { // keep clear of the status bar, notch and gesture bar
@@ -130,8 +134,10 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int code, String[] names, int[] answers) {
+        boolean yes = answers.length > 0 && answers[0] == PackageManager.PERMISSION_GRANTED;
+        if (code == ASK_EARS) ears.allowed(yes);
         if (code != ASK_MIC || waiting == null) return;
-        if (answers.length > 0 && answers[0] == PackageManager.PERMISSION_GRANTED) allow(waiting, true);
+        if (yes) allow(waiting, true);
         else waiting.deny();
         waiting = null;
     }
@@ -146,6 +152,12 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (web.canGoBack()) web.goBack();
         else super.onBackPressed();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        ears.close(); // never listen from the background
     }
 
     @Override

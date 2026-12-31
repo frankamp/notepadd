@@ -157,8 +157,8 @@ There is one version, `weights/base.pt`, and the same model for the browser in `
 | `export.py` | One 16 ms step as an ONNX file for the browser |
 | `publish.py` | Puts a model and two pianos in the Lab page |
 
-## Native on Android (experiment, not in the app)
+## Native on Android
 
-`export_litert.py` converts everything after the pitch tables to a 0.42 MB LiteRT file and checks it against PyTorch (it needs its own environment, see the top of the file). `../android-speed/` is a separate test app that runs the whole step natively at the pace of real playing, checks every answer against PyTorch and shows the times on the phone. It has no permissions and makes no sound.
+`export_litert.py` converts everything after the pitch tables to a 0.42 MB LiteRT file and checks it against PyTorch (it needs its own environment, see the top of the file). The app runs it with `../android/app/src/main/cpp/`. After training a new release model, export it again to `../android/app/src/main/assets/network.tflite`. `../android-speed/` is a separate test app that runs the whole step natively at the pace of real playing, checks every answer against PyTorch and shows the times on the phone. It has no permissions and makes no sound.
 
 Timing the model flat out is misleading: with one step every 16 ms, Android tends to put it on a small, slow core. Measure at real pace.

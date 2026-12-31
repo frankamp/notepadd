@@ -3,21 +3,29 @@ plugins { id 'com.android.application' }
 android {
     namespace = 'io.github.frankamp.notepadd'
     compileSdk = 35
+    ndkVersion = '27.1.12297006'
     defaultConfig {
         applicationId = 'io.github.frankamp.notepadd'
         minSdk = 30 // Android 11
         targetSdk = 35
-        versionCode = 1
-        versionName = '0.1'
+        versionCode = 2
+        versionName = '0.2'
+        ndk { abiFilters 'arm64-v8a' } // other phones use the browser's microphone and model
+        externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_static', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON' } }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    externalNativeBuild { cmake { path = file('src/main/cpp/CMakeLists.txt'); version = '3.22.1' } }
     // The app is the prototype pages themselves, not a copy of them.
-    sourceSets { main { assets.srcDirs = ['../../prototypes'] } }
+    sourceSets { main { assets.srcDirs = ['src/main/assets', '../../prototypes'] } }
     androidResources {
         // Teach it saves recordings through serve.js, which a phone does not have. live.* is the training preview.
         ignoreAssetsPatterns.addAll(['collect.html', 'takes.js', 'pitch.js', 'live.onnx', 'live.json', 'info.tmp', '.DS_Store'])
     }
+}
+
+dependencies {
+    implementation('com.google.ai.edge.litert:litert:2.5.0') { transitive = false } // runs the note model; only its native library is used
 }

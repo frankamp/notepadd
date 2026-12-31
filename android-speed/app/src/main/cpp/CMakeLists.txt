@@ -5,6 +5,6 @@ configure_file(${LITERT_SDK}/litert/build_common/build_config.h.in ${CMAKE_BINAR
 add_library(litert SHARED IMPORTED)
 set_target_properties(litert PROPERTIES IMPORTED_LOCATION ${CMAKE_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}/libLiteRt.so)
 add_library(speed SHARED speed.cpp)
-target_include_directories(speed PRIVATE ${LITERT_SDK} ${CMAKE_BINARY_DIR}/gen)
+target_include_directories(speed PRIVATE ${CMAKE_SOURCE_DIR}/../../../../../android/app/src/main/cpp ${LITERT_SDK} ${CMAKE_BINARY_DIR}/gen)
 target_compile_options(speed PRIVATE -O3 -ffast-math -march=armv8.2-a+fp16)
 target_link_libraries(speed litert log)

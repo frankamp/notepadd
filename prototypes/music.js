@@ -238,8 +238,9 @@ const M = (() => {
       return { ctx: c, worker, node };
     })().catch(e => { ear = null; throw e; });
   }
-  function hearPiano({ ctx: c, worker, node }, stream) {
-    const from = c.createMediaStreamSource(stream), mine = new Map(); // note -> { t: when struck, heard: has rung clearly }
+  // Turns the model's messages into notes played and stopped.
+  function follow() {
+    const mine = new Map(); // note -> { t: when struck, heard: has rung clearly }
     let ringing = [], firm = [];
     const takeBack = m => { if (mine.delete(m) && held.delete(m)) emit('retract', m, 'mic'); };
     // A real note rings clearly within a tenth of a second. Dropping those that do not removes over a third of the wrong ones.
@@ -248,7 +249,7 @@ const M = (() => {
       if (!n.heard) { if (performance.now() - n.t > 130) takeBack(m); }
       else if (!ringing.includes(m)) { mine.delete(m); off(m, 'mic'); }
     } };
-    worker.onmessage = ({ data: d }) => {
+    const heard = d => {
       if (d.type !== 'heard') return;
       ({ sounding: ringing, firm } = d);
       for (const [what, m] of d.events) {
@@ -257,24 +258,58 @@ const M = (() => {
       }
       tidy();
     };
+    const id = setInterval(tidy, 40);
+    return { heard, stop() { clearInterval(id); mine.forEach((_, m) => off(m, 'mic')); mine.clear(); } };
+  }
+  function hearPiano({ ctx: c, worker, node }, stream) {
+    const from = c.createMediaStreamSource(stream), notes = follow();
+    worker.onmessage = ({ data }) => notes.heard(data);
     c.resume();
     from.connect(node);
     node.port.postMessage({ type: 'mic', on: true });
     worker.postMessage({ type: 'source', name: 'mic' });
-    const id = setInterval(tidy, 40);
     return () => {
-      clearInterval(id); worker.onmessage = null; from.disconnect();
+      worker.onmessage = null; from.disconnect();
       node.port.postMessage({ type: 'mic', on: false }); worker.postMessage({ type: 'source', name: 'off' }); c.suspend();
-      mine.forEach((_, m) => off(m, 'mic'));
+      notes.stop();
     };
   }
+
+  // Inside the Android app the microphone and the model run natively, about 0.2 s quicker than through the browser.
+  const phone = typeof Phone !== 'undefined' && Phone.ready() ? {
+    open(piano, heard) {
+      phone.heard = heard;
+      return new Promise((ok, no) => { phone.opened = problem => problem ? no(new Error(problem)) : ok(); Phone.open(piano); });
+    },
+    read(buf) { // the newest sound, at 48 kHz
+      const s = atob(Phone.sound(buf.length));
+      for (let i = 0; i < buf.length; i++) buf[i] = ((s.charCodeAt(2 * i) | s.charCodeAt(2 * i + 1) << 8) << 16 >> 16) / 32768;
+    },
+    close() { phone.heard = () => {}; Phone.close(); },
+  } : null;
 
   let mic = null;
   const remember = v => { try { sessionStorage.mic = v; } catch {} };
   async function microphone(say) {
     if (mic) { mic.stop(); mic = null; remember(''); return say('Microphone off'); }
+    let native = false;
+    if (phone) try {
+      const piano = input.ear === 'piano', notes = piano ? follow() : null;
+      const heard = d => {
+        if (d.type === 'heard') return notes?.heard(d);
+        phone.open(piano, heard).catch(e => { mic?.stop(); mic = null; say('The microphone stopped: ' + e.message); }); // lost, for example headphones pulled out: open it again
+      };
+      await phone.open(piano, heard).catch(e => { notes?.stop(); throw e; });
+      native = true;
+      if (piano) {
+        mic = { stop() { phone.close(); notes.stop(); } };
+        input.cents = null;
+        remember('1');
+        return say('Microphone on. Listening for a piano, single notes or chords.');
+      }
+    } catch (e) { if (e.message === 'denied') return say('Microphone was not allowed. You can allow it in the phone’s settings.'); } // anything else: use the browser's
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      const stream = native ? null : await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
       if (input.ear === 'piano') {
         say('Loading the note model');
         let stop;
@@ -284,13 +319,17 @@ const M = (() => {
         remember('1');
         return say('Microphone on. Listening for a piano, single notes or chords.');
       }
-      const an = audio().createAnalyser(); an.fftSize = input.finder ? 8192 : 4096;
-      audio().createMediaStreamSource(stream).connect(an);
-      const buf = new Float32Array(an.fftSize);
+      const buf = new Float32Array(input.finder ? 8192 : 4096);
+      let read = phone?.read, rate = 48000;
+      if (!native) {
+        const an = audio().createAnalyser(); an.fftSize = buf.length;
+        audio().createMediaStreamSource(stream).connect(an);
+        read = b => an.getFloatTimeDomainData(b); rate = ctx.sampleRate;
+      }
       let cur = null, cand = null, n = 0, quiet = 0;
       let mine = [], next = '', seen = 0, silent = 0;
       const several = () => { // a finder that can hear more than one note: [{ midi, cents }], [] unsure, null quiet
-        const got = performance.now() < input.deafUntil ? null : input.finder(buf, ctx.sampleRate);
+        const got = performance.now() < input.deafUntil ? null : input.finder(buf, rate);
         silent = got ? 0 : silent + 1;
         if (got && !got.length || !got && silent < 5) return;
         const now = (got || []).map(n => n.midi), id = now.join();
@@ -305,9 +344,9 @@ const M = (() => {
         gone.forEach(m => emit('off', m, 'mic'));
       };
       const id = setInterval(() => {
-        an.getFloatTimeDomainData(buf);
+        read(buf);
         if (input.finder) return several();
-        const f = performance.now() < input.deafUntil ? null : detect(buf, ctx.sampleRate);
+        const f = performance.now() < input.deafUntil ? null : detect(buf, rate);
         if (!f) { if (++quiet > 4 && cur !== null) { off(cur); cur = null; } return; }
         quiet = 0;
         const x = 69 + 12 * Math.log2(f / 440), m = Math.round(x);
@@ -316,7 +355,7 @@ const M = (() => {
         if (n >= 3 && m !== cur) { if (cur !== null) off(cur); cur = m; on(m, 'mic'); }
         else if (m === cur) emit('tune', m, 'mic');
       }, 30);
-      mic = { stop() { clearInterval(id); stream.getTracks().forEach(t => t.stop()); if (cur !== null) off(cur); mine.forEach(m => off(m, 'mic')); input.cents = null; } };
+      mic = { stop() { clearInterval(id); if (native) phone.close(); stream?.getTracks().forEach(t => t.stop()); if (cur !== null) off(cur); mine.forEach(m => off(m, 'mic')); input.cents = null; } };
       remember('1');
       say(input.finder ? 'Microphone on. One string, or two together.' : 'Microphone on. One note at a time.');
     } catch (e) { say('Microphone was not allowed: ' + e.message); }
@@ -379,6 +418,6 @@ const M = (() => {
     });
   }
 
-  return { mod, name, full, spellIn, step, analyse, pianoFingers, staff, detect, input, on, off, hear, computerKeys, midi, press, release, clear, setup, APP, piano, listen: f => listeners.push(f) };
+  return { mod, name, full, spellIn, step, analyse, pianoFingers, staff, detect, input, on, off, hear, computerKeys, midi, press, release, clear, setup, APP, phone, piano, listen: f => listeners.push(f) };
 })();
 if (typeof module !== 'undefined') module.exports = M;

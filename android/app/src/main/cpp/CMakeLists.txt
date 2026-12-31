@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.22)
+project(ear CXX)
+set(CMAKE_CXX_STANDARD 20)
+configure_file(litert/build_common/build_config.h.in ${CMAKE_BINARY_DIR}/gen/litert/build_common/build_config.h)
+add_library(ear SHARED ear.cpp)
+target_include_directories(ear PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR}/gen)
+target_compile_options(ear PRIVATE -O3 -ffast-math -Wall)
+target_link_libraries(ear aaudio log)
