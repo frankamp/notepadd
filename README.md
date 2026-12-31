@@ -30,6 +30,19 @@ Open http://localhost:8123 in Chrome. Pages reload when you change a file in `pr
 - **Microphone:** click Microphone and allow it. It hears one note at a time for now, so chords need MIDI. The Cello page hears two strings together.
 - **MIDI piano:** plug it in, then click Connect piano. Safari does not support this.
 
+## Android app
+
+The same pages for piano and cello, working offline. It asks only for the microphone and has no internet access. You need Java 17 and the Android SDK:
+
+```sh
+cd android
+export ANDROID_HOME=~/Library/Android/sdk   # where Android Studio puts it on a Mac
+./gradlew assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Needs Android 11 or newer, with an up to date Android System WebView. "Teach it" is only in the browser version.
+
 ## The note model
 
 A small neural network listens to a piano and says which keys were struck, first as a quick guess about 25 ms after the strike, then a surer answer about 50 ms later. Try it in the Lab, or from the command line:

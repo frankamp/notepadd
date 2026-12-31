@@ -1,5 +1,8 @@
 // Shared engine for the prototypes. Plain script: everything hangs off `M`.
 // Pitches are spelled as positions on the line of fifths: F=-1 C=0 G=1 ... F#=6, Bb=-2.
+// Two small things browsers before 2022 lack, for older phones.
+if (![].at) Object.defineProperty(Array.prototype, 'at', { value(i) { return this[i < 0 ? this.length + i : i]; } });
+if (![].findLastIndex) Object.defineProperty(Array.prototype, 'findLastIndex', { value(f) { let i = this.length; while (i-- && !f(this[i], i, this)); return i; } });
 const M = (() => {
   const mod = (a, n) => ((a % n) + n) % n;
 
@@ -261,14 +264,15 @@ const M = (() => {
 
   // ---------- shared page furniture ----------
   const KEYS = [['D♭ / B♭m', -5], ['A♭ / Fm', -4], ['E♭ / Cm', -3], ['B♭ / Gm', -2], ['F / Dm', -1], ['C / Am', 0], ['G / Em', 1], ['D / Bm', 2], ['A / F♯m', 3], ['E / C♯m', 4], ['B / G♯m', 5], ['F♯ / D♯m', 6]];
-  const PAGES = [['mirror', 'Mirror'], ['trail', 'Trail'], ['cello', 'Cello'], ['read', 'Read'], ['collect', 'Teach it'], ['lab', 'Lab']];
+  const APP = typeof location !== 'undefined' && location.hostname === 'appassets.androidplatform.net'; // inside the Android app
+  const PAGES = [['mirror', 'Mirror'], ['trail', 'Trail'], ['cello', 'Cello'], ['read', 'Read'], ['collect', 'Teach it'], ['lab', 'Lab']].filter(([p]) => !APP || p !== 'collect'); // recording needs serve.js
   function setup({ page, key = 0, base = 60, hasKey = true, tools = true, onKey = () => {} }) {
     input.base = base;
     const h = document.createElement('header');
     h.innerHTML = `<nav>${PAGES.map(([p, n]) => `<a href="${p}.html"${p === page ? ' aria-current="page"' : ''}>${n}</a>`).join('')}</nav>
       <div class="tools">${hasKey ? `<label>Key <select id="key">${KEYS.map(([n, v]) => `<option value="${v}"${v === key ? ' selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
       <button id="midi">Connect piano (MIDI)</button><button id="mic">Microphone</button><label><input type="checkbox" id="snd" checked> Sound</label></div>
-      <p id="status" role="status">Play with the mouse or the computer keys A to ; (W E T Y U O P are the black keys). Z and X change octave.</p>`;
+      <p id="status" role="status">${APP ? 'Tap the keys, or turn on the microphone and play.' : 'Play with the mouse or the computer keys A to ; (W E T Y U O P are the black keys). Z and X change octave.'}</p>`;
     document.body.prepend(h);
     if (!tools) return h.querySelector('.tools').remove(); // the page brings its own controls
     const $ = i => h.querySelector('#' + i), say = t => $('status').textContent = t;
@@ -276,6 +280,10 @@ const M = (() => {
     const toggleMic = async () => { await microphone(say); $('mic').setAttribute('aria-pressed', !!mic); };
     $('mic').onclick = toggleMic;
     try { if (sessionStorage.mic) toggleMic(); } catch {} // stay on across pages and live reloads
+    let back = false; // in the app, let go of the microphone while something else is on screen
+    if (APP) document.addEventListener('visibilitychange', () => {
+      if (document.hidden && mic) { back = true; toggleMic(); } else if (!document.hidden && back) { back = false; toggleMic(); }
+    });
     addEventListener('pointerdown', () => { if (ctx?.state === 'suspended') ctx.resume(); });
     $('snd').onchange = e => input.sound = e.target.checked;
     if (hasKey) $('key').onchange = e => { e.target.blur(); onKey(+e.target.value); };
@@ -290,10 +298,12 @@ const M = (() => {
     whites.forEach((m, i) => h += `<button class="wk" data-m="${m}" style="left:${i * w}%;width:${w}%" aria-label="${name(spellIn(m, 0))}${Math.floor(m / 12) - 1}">${m % 12 ? '' : `<small>C${m / 12 - 1}</small>`}</button>`);
     whites.forEach((m, i) => { if (m < hi && black(m + 1)) h += `<button class="bk" data-m="${m + 1}" style="left:${(i + .68) * w}%;width:${w * .64}%" aria-label="${name(spellIn(m + 1, 0))}${Math.floor(m / 12) - 1}"></button>`; });
     el.innerHTML = `<div class="keys">${h}</div>`;
-    let cur = null;
-    const up = () => { if (cur !== null) release(cur); cur = null; };
-    el.addEventListener('pointerdown', e => { const k = e.target.closest('[data-m]'); if (k) { e.preventDefault(); cur = +k.dataset.m; press(cur); } });
+    const down = new Map(); // finger -> key, so several fingers can hold a chord
+    const up = e => { const m = down.get(e.pointerId); if (m !== undefined) (e.type === 'pointercancel' ? off : release)(m); // cancelled: it was a swipe along the keys
+      down.delete(e.pointerId); };
+    el.addEventListener('pointerdown', e => { const k = e.target.closest('[data-m]'); if (k) { e.preventDefault(); down.set(e.pointerId, +k.dataset.m); press(+k.dataset.m); } });
     addEventListener('pointerup', up); addEventListener('pointercancel', up);
+    if (el.scrollWidth > el.clientWidth) el.scrollLeft = el.scrollWidth * whites.indexOf(60) / whites.length - 20; // narrow screens open at middle C
     return (midis, marks = {}, { aim = [], last = [] } = {}) => el.querySelectorAll('[data-m]').forEach(k => {
       const m = +k.dataset.m; k.classList.toggle('lit', midis.includes(m));
       k.classList.toggle('last', last.includes(m)); k.classList.toggle('aim', aim.includes(m));
@@ -302,6 +312,6 @@ const M = (() => {
     });
   }
 
-  return { mod, name, full, spellIn, step, analyse, pianoFingers, staff, detect, input, on, off, hear, computerKeys, midi, press, release, clear, setup, piano, listen: f => listeners.push(f) };
+  return { mod, name, full, spellIn, step, analyse, pianoFingers, staff, detect, input, on, off, hear, computerKeys, midi, press, release, clear, setup, APP, piano, listen: f => listeners.push(f) };
 })();
 if (typeof module !== 'undefined') module.exports = M;

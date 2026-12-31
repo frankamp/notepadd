@@ -1,5 +1,9 @@
 @font-face { font-family: Bravura; src: url(fonts/Bravura.woff2) format('woff2'); }
 :root { color-scheme: light dark; --bg: light-dark(#fff, #171516); --ink: light-dark(#151314, #f3eeee); --soft: light-dark(#6a6264, #a79da0); --line: light-dark(#151314, #cfc6c8); --rule: light-dark(#d9d3d4, #3a3436); --felt: light-dark(#b3122d, #ff5a70); --aim: light-dark(#0b5fb0, #6db3ff); --wood: light-dark(#a4481c, #6d2f13); }
+@supports not (color: light-dark(#fff, #000)) { /* browsers before 2024 */
+  :root { --bg: #fff; --ink: #151314; --soft: #6a6264; --line: #151314; --rule: #d9d3d4; --felt: #b3122d; --aim: #0b5fb0; --wood: #a4481c; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #171516; --ink: #f3eeee; --soft: #a79da0; --line: #cfc6c8; --rule: #3a3436; --felt: #ff5a70; --aim: #6db3ff; --wood: #6d2f13; } }
+}
 * { box-sizing: border-box; min-width: 0; }
 html, body { height: 100%; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 'Avenir Next', Avenir, 'Segoe UI', system-ui, sans-serif; display: flex; flex-direction: column; }
@@ -35,7 +39,7 @@ main { flex: 1; padding: 12px 24px; }
 
 .piano { flex: none; overflow-x: auto; border-top: 7px solid var(--felt); background: #151314; }
 .keys { position: relative; height: clamp(150px, 26vh, 250px); min-width: 760px; }
-.keys button { position: absolute; top: 0; padding: 0; border: 0; cursor: pointer; touch-action: none; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.keys button { position: absolute; top: 0; padding: 0; border: 0; cursor: pointer; touch-action: pan-x; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
 .wk { height: 100%; background: #fff; color: #151314; box-shadow: inset -1px 0 #b9b1b3; border-radius: 0 0 5px 5px !important; padding-bottom: 8px !important; }
 .wk small { color: #6a6264; font-size: 13px; }
 .bk { height: 62%; background: #151314; color: #fff; z-index: 1; border-radius: 0 0 4px 4px !important; padding-bottom: 8px !important; }
@@ -46,3 +50,4 @@ main { flex: 1; padding: 12px 24px; }
 .keys .lit small { color: #fff; }
 .keys b { font-size: 17px; line-height: 1.3; }
 @media (max-width: 700px) { header, main { padding-inline: 16px; } }
+@media (max-width: 700px) { main + .piano { position: sticky; bottom: 0; z-index: 2; } main + .piano .keys { height: 150px; } } /* always in reach on a phone */

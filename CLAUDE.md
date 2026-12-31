@@ -28,6 +28,7 @@ Prototyping the UI in HTML before choosing a stack or building the real app. Dis
 - `prototypes/fonts/`: Bravura music font (SIL OFL)
 - `prototypes/lab.html`: play generated piano into the note model in the browser (`synth.js` is the piano, played by `piano-worklet.js` for the speakers and by `model-worker.js` for the model, `tracker.js` must match `Tracker` in `ml/common.py`)
 - `prototypes/models/`: `release.*` is the one shared model, `live.*` follows training and is git-ignored. Weights in `ml/weights/`, one version only. The browser rebuilds the fixed tables in `tables.js`, which must match `bank()` in `ml/model.py`. `prototypes/vendor/`: onnxruntime-web
+- `android/`: the Android app, one Java activity showing the pages of `prototypes/` offline in a WebView (`M.APP` is true there; Teach it is left out because it needs `serve.js`). Build with `./gradlew assembleDebug` and Java 17
 - `serve.js`: static files, live reload, and `/api/takes` which saves recordings
 - `ml/`: the note model, PCM in and notes out. Chord naming stays downstream. See `ml/README.md`
 
