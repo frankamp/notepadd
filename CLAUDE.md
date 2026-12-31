@@ -21,7 +21,8 @@ Prototyping the UI in HTML before choosing a stack or building the real app. Dis
 - `prototypes/music.js`: shared spelling, chord naming, staff drawing, input (mouse, computer keys, MIDI, mic) and sound
 - `prototypes/mirror.html`: piano, what you are playing now
 - `prototypes/trail.html`: notation that writes itself as you play
-- `prototypes/cello.html`: fingerboard, fingers and positions
+- `prototypes/cello.html`: fingerboard, fingers and positions, one string or two
+- `prototypes/bow.js`: hears one or two bowed strings from their overtones (the note model is piano only). An octave across two strings is reported as its lower note
 - `prototypes/read.html`: read a line, it waits for the right note
 - `prototypes/collect.html`: guided recording of a real piano, saved to `ml/data/raw/`, to train the note model (`takes.js` hears and tags, `pitch.js` checks the key)
 - `prototypes/fonts/`: Bravura music font (SIL OFL)

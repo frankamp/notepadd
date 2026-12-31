@@ -155,7 +155,7 @@ const M = (() => {
 
   // ---------- input ----------
   const held = new Map(), listeners = [];
-  const input = { held, latch: false, sound: true, base: 60, cents: null, deafUntil: 0 };
+  const input = { held, latch: false, sound: true, base: 60, cents: null, tune: {}, finder: null, deafUntil: 0 };
   let ctx;
   const audio = () => { ctx ||= new AudioContext(); if (ctx.state === 'suspended') ctx.resume(); return ctx; };
   function tone(midi) {
@@ -221,12 +221,29 @@ const M = (() => {
     if (mic) { mic.stop(); mic = null; remember(''); return say('Microphone off'); }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-      const an = audio().createAnalyser(); an.fftSize = 4096;
+      const an = audio().createAnalyser(); an.fftSize = input.finder ? 8192 : 4096;
       audio().createMediaStreamSource(stream).connect(an);
       const buf = new Float32Array(an.fftSize);
       let cur = null, cand = null, n = 0, quiet = 0;
+      let mine = [], next = '', seen = 0, silent = 0;
+      const several = () => { // a finder that can hear more than one note: [{ midi, cents }], [] unsure, null quiet
+        const got = performance.now() < input.deafUntil ? null : input.finder(buf, ctx.sampleRate);
+        silent = got ? 0 : silent + 1;
+        if (got && !got.length || !got && silent < 5) return;
+        const now = (got || []).map(n => n.midi), id = now.join();
+        input.tune = Object.fromEntries((got || []).map(n => [n.midi, n.cents]));
+        input.cents = got?.[0]?.cents ?? null;
+        if (id === mine.join()) { next = id; if (now.length) emit('tune', now[0], 'mic'); return; }
+        seen = id === next ? seen + 1 : 1; next = id;
+        if (got && seen < 3) return; // the same answer three times running, about a tenth of a second
+        const gone = mine.filter(m => !now.includes(m) && held.delete(m)), kept = mine;
+        mine = now;
+        now.filter(m => !kept.includes(m)).forEach(m => on(m, 'mic'));
+        gone.forEach(m => emit('off', m, 'mic'));
+      };
       const id = setInterval(() => {
         an.getFloatTimeDomainData(buf);
+        if (input.finder) return several();
         const f = performance.now() < input.deafUntil ? null : detect(buf, ctx.sampleRate);
         if (!f) { if (++quiet > 4 && cur !== null) { off(cur); cur = null; } return; }
         quiet = 0;
@@ -236,9 +253,9 @@ const M = (() => {
         if (n >= 3 && m !== cur) { if (cur !== null) off(cur); cur = m; on(m, 'mic'); }
         else if (m === cur) emit('tune', m, 'mic');
       }, 30);
-      mic = { stop() { clearInterval(id); stream.getTracks().forEach(t => t.stop()); if (cur !== null) off(cur); input.cents = null; } };
+      mic = { stop() { clearInterval(id); stream.getTracks().forEach(t => t.stop()); if (cur !== null) off(cur); mine.forEach(m => off(m, 'mic')); input.cents = null; } };
       remember('1');
-      say('Microphone on. One note at a time.');
+      say(input.finder ? 'Microphone on. One string, or two together.' : 'Microphone on. One note at a time.');
     } catch (e) { say('Microphone was not allowed: ' + e.message); }
   }
 

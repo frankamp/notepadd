@@ -7,9 +7,10 @@ main { display: grid; grid-template-columns: minmax(260px, 380px) minmax(0, 1fr)
 #board svg { height: 100%; max-height: 780px; width: 100%; touch-action: manipulation; }
 #board text { font: 600 15px 'Avenir Next', Avenir, system-ui, sans-serif; text-anchor: middle; fill: #fff; pointer-events: none; }
 .hit { fill: transparent; cursor: pointer; } .hit:hover { fill: #ffffff33; }
-.right { align-self: center; padding-block: 16px; }
-#staff svg { width: min(100%, 420px); height: auto; }
-#tune { height: 26px; margin: 8px 0; }
+.right { align-self: start; position: sticky; top: 0; padding-block: 8px; } .right .big { margin: 0; }
+#staff svg { width: min(100%, 340px); height: auto; display: block; }
+#name sub { font-size: .4em; font-weight: 600; } #how { min-height: 3em; }
+#tune { min-height: 26px; margin: 8px 0; }
 @media (max-width: 700px) { main { grid-template-columns: minmax(0, 1fr); padding: 0; } .right { padding: 16px; order: -1; } }
 </style>
 <body>
@@ -17,7 +18,7 @@ main { display: grid; grid-template-columns: minmax(260px, 380px) minmax(0, 1fr)
   <div id="board"></div>
   <div class="right">
     <div id="staff"></div>
-    <h1 class="big" id="name" style="font-size:clamp(64px,9vw,130px)"></h1>
+    <h1 class="big" id="name" style="font-size:clamp(56px,7vw,96px)"></h1>
     <p class="sub" id="how" style="color:var(--ink)"></p>
     <p class="sub" id="else" style="font-size:17px"></p>
     <p id="tune"></p>
@@ -25,10 +26,12 @@ main { display: grid; grid-template-columns: minmax(260px, 380px) minmax(0, 1fr)
     <div class="opts" style="margin-top:10px">
       <span role="group" aria-label="Clef"><button data-c="bass" aria-pressed="true">Bass clef</button> <button data-c="tenor" aria-pressed="false">Tenor clef</button></span>
       <button id="flip" aria-pressed="false">Player’s view</button>
+      <button id="pair" aria-pressed="false" title="Click a note on each of two neighbouring strings">Click two strings</button>
     </div>
   </div>
 </main>
 <script src="music.js"></script>
+<script src="bow.js"></script>
 <script>
 {
   const $ = i => document.getElementById(i);
@@ -36,7 +39,7 @@ main { display: grid; grid-template-columns: minmax(260px, 380px) minmax(0, 1fr)
   // where finger 1 sits, in semitones above the open string
   const POS = [['Half', 1], ['1st', 2], ['2nd', 3], ['2nd, raised', 4], ['3rd', 5], ['3rd, raised', 6], ['4th', 7]];
   const HI = 12, H = 760, TOP = 50;
-  let key = 2, pos = 1, clef = 'bass', flip = false, cur = 54, pick = null; // opens on F♯3
+  let key = 2, pos = 1, clef = 'bass', flip = false, cur = [54], pick = null, pair = false; // opens on F♯3
   M.setup({ page: 'cello', key, base: 48, onKey: k => { key = k; draw(); } });
   $('midi').textContent = 'MIDI';
   const y = n => TOP + (1 - 2 ** (-n / 12)) * 2 * (H - TOP - 30); // true string-length spacing
@@ -49,50 +52,78 @@ main { display: grid; grid-template-columns: minmax(260px, 380px) minmax(0, 1fr)
     if (f === 5) return { n: '4', ext: 'stretched forward', cost: 2 };
     return null;
   }
-  const places = m => STR.map(([, o], s) => ({ s, n: m - o })).filter(p => p.n >= 0 && p.n <= HI).map(p => ({ ...p, f: finger(p.n) }));
+  const places = m => STR.map(([, o], s) => ({ s, n: m - o })).filter(p => p.n >= 0 && p.n <= HI).map(p => ({ ...p, m, f: finger(p.n) }));
+  const cost = p => p.f ? p.f.cost : 6 + Math.abs(p.n - POS[pos][1]);
+  function chosen() { // where each sounding note is played
+    if (cur.length === 1) {
+      const all = places(cur[0]);
+      return [all.find(p => p.s === pick) || all.filter(p => p.f).sort((a, b) => a.f.cost - b.f.cost)[0] || all.at(-1)].filter(Boolean);
+    }
+    const ways = Bow.holds(cur[0], cur[1], STR.map(s => s[1]), HI).map(w => w.map(p => ({ ...p, m: STR[p.s][1] + p.n, f: finger(p.n) })));
+    return ways.sort((a, b) => cost(a[0]) + cost(a[1]) - cost(b[0]) - cost(b[1]))[0] || [];
+  }
+  const nth = m => Math.floor(m / 12) - 1;
+  const spot = p => p.n === 0 ? `open ${STR[p.s][0]} string` :
+    p.f ? `${STR[p.s][0]} string, finger ${p.f.n}${p.f.ext ? ' ' + p.f.ext : ''}` : `${STR[p.s][0]} string, outside ${POS[pos][0]} position`;
   function draw() {
-    const l = M.spellIn(cur, key), all = places(cur);
-    const best = all.find(p => p.s === pick) || all.filter(p => p.f).sort((a, b) => a.f.cost - b.f.cost)[0] || all.at(-1);
+    const two = cur.length === 2, on = chosen(), notes = two ? M.analyse(cur, key).notes : [{ midi: cur[0], l: M.spellIn(cur[0], key) }];
+    const also = two ? [] : places(cur[0]).filter(p => !on.some(q => q.s === p.s));
     const p1 = POS[pos][1];
     let g = `<rect x="44" y="${TOP}" width="252" height="${H - TOP}" fill="#1b1716"/><rect x="44" y="${TOP - 8}" width="252" height="8" fill="#efe6d8"/>`;
     g += `<rect x="44" y="${(y(p1) + y(p1 - 1)) / 2}" width="252" height="${(y(p1 + 3) + y(p1 + 4)) / 2 - (y(p1) + y(p1 - 1)) / 2}" fill="#ffffff1c"/>`;
     STR.forEach(([n], s) => {
-      g += `<line x1="${x(s)}" x2="${x(s)}" y1="${TOP - 8}" y2="${H}" stroke="#d9d3cf" stroke-width="${4.5 - s * .9}"/><text x="${x(s)}" y="24">${n}</text>`;
+      const live = on.some(p => p.s === s);
+      g += `<line x1="${x(s)}" x2="${x(s)}" y1="${TOP - 8}" y2="${H}" stroke="${live ? '#fff' : '#a39b96'}" stroke-width="${4.5 - s * .9 + (live ? 1.5 : 0)}"/><text x="${x(s)}" y="24">${n}</text>`;
     });
     [1, 2, 3, 4].forEach(f => g += `<text x="22" y="${y(p1 + f - 1) + 5}">${f}</text>`);
-    STR.forEach(([, o], s) => { for (let n = 0; n <= HI; n++) {
-      if (n >= p1 && n <= p1 + 3) g += `<text x="${x(s)}" y="${y(n) + 5}" style="font-size:14px;paint-order:stroke;stroke:#2d2928;stroke-width:9px">${M.name(M.spellIn(o + n, key))}</text>`;
-    } });
-    all.forEach(p => {
-      const on = best && p.s === best.s;
-      g += `<circle cx="${x(p.s)}" cy="${n0(p.n)}" r="${on ? 21 : 15}" fill="${on ? '#d3203f' : '#1b1716'}" stroke="${on ? '#fff' : '#ff9aa8'}" stroke-width="2"/>`;
-      if (on && p.f) g += `<text x="${x(p.s)}" y="${n0(p.n) + 7}" style="font-size:20px">${p.f.n}</text>`;
+    STR.forEach(([, o], s) => { for (let n = p1; n <= Math.min(HI, p1 + 3); n++)
+      g += `<text x="${x(s)}" y="${y(n) + 5}" style="font-size:14px;paint-order:stroke;stroke:#2d2928;stroke-width:9px">${M.name(M.spellIn(o + n, key))}</text>`;
     });
-    STR.forEach(([sn, o], s) => { for (let n = 0; n <= HI; n++) g += `<circle class="hit" data-m="${o + n}" data-s="${s}" cx="${x(s)}" cy="${n0(n)}" r="17"/>`; });
+    also.forEach(p => g += `<circle cx="${x(p.s)}" cy="${n0(p.n)}" r="13" fill="none" stroke="#ff9aa8" stroke-width="2" stroke-dasharray="4 4"/>`);
+    on.forEach(p => {
+      g += `<circle cx="${x(p.s)}" cy="${n0(p.n)}" r="21" fill="#d3203f" stroke="#fff" stroke-width="2"/>`;
+      if (p.f) g += `<text x="${x(p.s)}" y="${n0(p.n) + 7}" style="font-size:20px">${p.f.n}</text>`;
+    });
+    STR.forEach(([, o], s) => { for (let n = 0; n <= HI; n++) g += `<circle class="hit" data-m="${o + n}" data-s="${s}" cx="${x(s)}" cy="${n0(n)}" r="17"/>`; });
     $('board').innerHTML = `<svg viewBox="0 0 330 ${H}">${g}</svg>`;
-    $('staff').innerHTML = M.staff({ clef, key, cols: [{ notes: [{ midi: cur, l }], cls: 'now' }], minWidth: 210 });
-    $('name').textContent = M.name(l);
-    $('how').textContent = !best ? 'Outside the part of the fingerboard shown' : best.n === 0 ? `Open ${STR[best.s][0]} string` :
-      best.f ? `${STR[best.s][0]} string, finger ${best.f.n}${best.f.ext ? ', ' + best.f.ext : ''}` : `${STR[best.s][0]} string, outside ${POS[pos][0]} position`;
-    const others = all.filter(p => !best || p.s !== best.s).map(p => STR[p.s][0]);
-    $('else').textContent = others.length ? `Same pitch on the ${others.join(' and ')} string${others.length > 1 ? 's' : ''}` : '';
+    $('staff').innerHTML = M.staff({ clef, key, cols: [{ notes, cls: 'now' }], minWidth: 210 });
+    $('name').innerHTML = notes.map(n => `${M.name(n.l)}<sub>${nth(n.midi)}</sub>`).join(' ');
+    const say = notes.map(n => { const p = on.find(q => q.m === n.midi); return `${M.name(n.l)}${nth(n.midi)}: ${p ? spot(p) : 'not on the part of the fingerboard shown'}`; });
+    $('how').innerHTML = say.join('<br>');
+    $('else').textContent = two ? M.analyse(cur, key).detail :
+      also.length ? `The dashed ring${also.length > 1 ? 's are' : ' is'} the very same ${M.name(notes[0].l)}${nth(cur[0])}, playable on the ${also.map(p => STR[p.s][0]).join(' or ')} string` : '';
   }
   const n0 = n => n ? y(n) : TOP - 4;
+  const show = ms => { // at most two, and only if neighbouring strings can hold them
+    ms = [...ms].sort((a, b) => a - b);
+    cur = ms.length === 2 && Bow.holds(ms[0], ms[1], STR.map(s => s[1])).length ? ms : [ms.at(-1)];
+    draw();
+  };
+  M.input.finder = (x, sr) => Bow.hear(x, sr);
   M.listen(e => {
-    if (e.type === 'on') { if (cur !== e.midi || e.src !== 'screen') pick = e.src === 'screen' ? pick : null; cur = e.midi; draw(); }
-    if (e.src === 'mic') { const c = M.input.cents; $('tune').textContent = Math.abs(c) <= 8 ? 'In tune' : `${Math.abs(c)} cents ${c > 0 ? 'sharp: roll back toward the scroll' : 'flat: roll toward the bridge'}`; }
+    if (e.type === 'on') { if (e.src !== 'screen') pick = null; show(e.held.length === 2 ? e.held : [e.midi]); }
+    if (e.type === 'off' && e.src === 'mic' && e.held.length) show(e.held); // one of two strings stopped
+    if (e.src === 'mic' && e.type !== 'off') $('tune').textContent = cur.filter(m => m in M.input.tune).map(m => {
+      const c = M.input.tune[m], who = cur.length > 1 ? M.name(M.spellIn(m, key)) + nth(m) + ' ' : '';
+      const t = Math.abs(c) <= 8 ? 'in tune' : `${Math.abs(c)} cents ${c > 0 ? 'sharp' : 'flat'}` + (who ? '' : c > 0 ? ': roll back toward the scroll' : ': roll toward the bridge');
+      return who ? who + t : t[0].toUpperCase() + t.slice(1);
+    }).join(', ');
   });
   addEventListener('keydown', e => { if (!e.repeat) pick = null; }, true);
   $('board').onclick = e => {
     const h = e.target.closest('.hit'); if (!h) return;
-    pick = +h.dataset.s; const m = +h.dataset.m;
-    M.clear(); M.on(m); setTimeout(() => M.off(m), 300);
+    const m = +h.dataset.m, other = pair && cur.length && chosen().find(p => Math.abs(p.s - +h.dataset.s) === 1);
+    pick = +h.dataset.s; $('tune').textContent = '';
+    M.clear();
+    if (other && other.m !== m) M.on(other.m);
+    M.on(m); setTimeout(M.clear, 300);
   };
   const group = (sel, f) => document.querySelectorAll(sel).forEach(b => b.onclick = () => { f(b); document.querySelectorAll(sel).forEach(q => q.setAttribute('aria-pressed', q === b)); draw(); });
   $('pos').innerHTML = POS.map(([n], i) => `<button data-p="${i}" aria-pressed="${i === pos}">${n}</button>`).join(' ');
   $('pos').className = 'opts';
   group('[data-p]', b => { pos = +b.dataset.p; pick = null; });
   group('[data-c]', b => clef = b.dataset.c);
+  $('pair').onclick = e => { pair = !pair; e.target.setAttribute('aria-pressed', pair); };
   $('flip').onclick = e => { flip = !flip; e.target.setAttribute('aria-pressed', flip); draw(); };
   draw();
 }

@@ -27,7 +27,7 @@ Open http://localhost:8123 in Chrome. Pages reload when you change a file in `pr
 
 - **Mouse:** click the keys on screen.
 - **Computer keys:** `A` to `;` are the white keys, and `W E T Y U O P` the black ones. `Z` and `X` change octave. In Trail, `Q` locks or unlocks the last note.
-- **Microphone:** click Microphone and allow it. It hears one note at a time for now, so chords need MIDI.
+- **Microphone:** click Microphone and allow it. It hears one note at a time for now, so chords need MIDI. The Cello page hears two strings together.
 - **MIDI piano:** plug it in, then click Connect piano. Safari does not support this.
 
 ## The note model
