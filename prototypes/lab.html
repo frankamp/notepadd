@@ -124,6 +124,7 @@ output { min-width: 3.2em; font-variant-numeric: tabular-nums; }
   function silence() {
     M.clear(); mine = []; heard = []; sounding = []; guessed.clear(); plays = []; shown = [];
     Object.assign(tally, { played: 0, right: 0, wrong: 0, back: 0, ms: [] }); // each source gets its own score
+    $('ms').textContent = '–'; $('split').innerHTML = $('log').innerHTML = ''; $('why').textContent = $('src').value === 'mic' ? '' : 'Time from key press to answer';
     worker.postMessage({ type: 'source', name: 'off' });
     node.port.postMessage({ type: 'mic', on: false });
     if (mic) { mic.disconnect(); mic.mediaStream.getTracks().forEach(t => t.stop()); mic = null; }
