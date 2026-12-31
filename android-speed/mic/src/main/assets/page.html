@@ -1,0 +1,29 @@
+<!DOCTYPE html><meta charset="utf-8"><script>
+// The same microphone path as notepadd: 16 kHz, an audio worklet, no processing.
+const code = `registerProcessor('knock', class extends AudioWorkletProcessor {
+  constructor() { super(); this.before = 0; this.level = 0; this.quiet = 8000; }
+  process([[x]]) {
+    if (!x) return true;
+    let top = 0;
+    for (const v of x) { top = Math.max(top, Math.abs(v - this.before)); this.before = v; }
+    this.quiet -= x.length;
+    if (this.quiet < 0 && this.level > 0 && top > 0.004 && top > 8 * this.level) { this.port.postMessage(0); this.quiet = 5600; }
+    this.level = this.level ? this.level + (1 - Math.exp(-x.length / 3200)) * (top - this.level) : top;
+    return true;
+  }
+});`;
+let ctx, stream;
+async function start() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    ctx = new AudioContext({ sampleRate: 16000, latencyHint: 'interactive' });
+    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
+    const node = new AudioWorkletNode(ctx, 'knock');
+    node.port.onmessage = () => Phone.knock();
+    ctx.createMediaStreamSource(stream).connect(node).connect(ctx.destination);
+    await ctx.resume();
+    Phone.ready('page: ' + ctx.sampleRate + ' Hz, ' + ctx.state);
+  } catch (e) { Phone.ready('page failed: ' + e.message); }
+}
+function stop() { stream?.getTracks().forEach(t => t.stop()); ctx?.close(); stream = ctx = null; }
+</script>
