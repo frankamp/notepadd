@@ -5,11 +5,14 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Insets;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
@@ -46,6 +49,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); // hands are on the instrument
+        setVolumeControlStream(AudioManager.STREAM_MUSIC); // the volume buttons always change the app's sound, not the ringer
         WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0);
         web = new WebView(this);
         WebSettings s = web.getSettings();
@@ -66,7 +70,21 @@ public class MainActivity extends Activity {
             return WindowInsets.CONSUMED;
         });
         setContentView(frame);
+        edges();
         if (saved == null || web.restoreState(saved) == null) web.loadUrl(HOME);
+    }
+
+    /** The strips behind the clock and the gesture bar look like the page. */
+    private void edges() {
+        ((View) web.getParent()).setBackgroundColor(getColor(R.color.page));
+        int dark = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        getWindow().getInsetsController().setSystemBarsAppearance(getResources().getBoolean(R.bool.light) ? dark : 0, dark);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        edges();
     }
 
     private class Pages extends WebViewClient {
@@ -150,8 +168,12 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (web.canGoBack()) web.goBack();
-        else super.onBackPressed();
+        // The first press closes the options sheet if it is open.
+        web.evaluateJavascript("(() => { const s = document.querySelector('dialog[open]'); s?.close(); return !!s; })()", closed -> {
+            if ("true".equals(closed)) return;
+            if (web.canGoBack()) web.goBack();
+            else super.onBackPressed();
+        });
     }
 
     @Override

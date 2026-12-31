@@ -16,16 +16,33 @@ main { display: flex; flex-direction: column; gap: 12px; }
 #meter::before { content: ''; position: absolute; left: 50%; bottom: 0; width: 24px; margin-left: -12px; height: 100%; background: var(--aim); opacity: .25; }
 #needle { position: absolute; bottom: 0; width: 4px; margin-left: -2px; height: 100%; background: var(--felt); }
 @media (max-width: 860px) { .play { grid-template-columns: minmax(0, 1fr); } #head { border-left: 0; border-top: 4px solid var(--felt); padding: 8px 0 0; } }
+@media (max-width: 700px) {
+  .phone main { gap: 0; } .phone .play { display: flex; flex-direction: column; align-items: stretch; min-height: 0; }
+  .phone #paper { flex: 1 1 0; min-height: 0; overflow: hidden auto; padding: 0; } .phone .staff .lab { font-size: 15px; }
+  .phone #head { border: 0; padding: 0; }
+  .phone #head.locked { border-top: 3px solid var(--aim); padding-top: 6px; } .phone .locked #latest { display: none; } .phone #scratch svg { max-height: 24dvh; }
+  .phone #say { margin: 0 0 4px; }
+  .phone #head .opts { flex-wrap: nowrap; } .phone #head .opts button { flex: 1; min-height: 48px; }
+}
+.phone #paper svg { zoom: 1; display: block; }
+#latest { display: none; }
+.phone #head:not(.locked) > :not(#latest) { display: none; }
+.phone #latest { display: block; font-size: clamp(56px, 20vw, 92px); margin: 0 0 6px; min-height: 1em; }
+.phone #latest.long { font-size: clamp(32px, 10vw, 48px); }
+@media (max-height: 500px) {
+  .phone .play { grid-template-columns: minmax(0, 1fr) 240px; } .phone #paper { height: 100%; min-height: 0; overflow: hidden auto; padding: 0; } .phone .play { min-height: 0; height: 100%; } .phone #head { border: 0; } .phone #scratch, .phone #meter { display: none; } .phone #head .opts #hear { display: none; } .phone #latest { font-size: 64px; } .phone .locked #latest { display: none; }
+}
 </style>
 <body>
 <main>
-  <div class="opts">
+  <div class="opts" data-more>
     <span role="group" aria-label="Names"><button data-n="show">Names now</button> <button data-n="wait">Names after 2 seconds</button> <button data-n="hide">Names hidden</button></span>
     <button id="demo">Play an example</button><button id="undo">Undo</button><button id="clear">Clear</button>
   </div>
   <div class="play">
     <div id="paper"></div>
     <section id="head" aria-label="Play head">
+      <div class="big" id="latest"></div>
       <div id="scratch"></div>
       <p id="say" role="status"></p>
       <div id="meter" aria-hidden="true"><div id="needle"></div></div>
@@ -51,8 +68,8 @@ main { display: flex; flex-direction: column; gap: 12px; }
   } catch {}
   const save = () => { try { sessionStorage.trail = JSON.stringify({ key, mode, cols, aim: cols.indexOf(aim) }); } catch {} };
 
-  M.setup({ page: 'trail', key, ears: true, onKey: k => { key = k; draw(); } });
-  $('status').textContent = (M.APP ? 'Tap' : 'Click') + ' any note in the trail to lock it and practise copying it.' + (M.APP ? '' : ' Q locks the last thing you played, and unlocks it.');
+  M.setup({ page: 'trail', key, ears: true, bar: ['lock'], onKey: k => { key = k; draw(); } });
+  M.hint((M.phoneSize() ? 'Tap' : 'Click') + ' any note to lock it and practise copying it. Drag sideways for the key.' + (M.phoneSize() ? ' Hold the microphone for piano or cello.' : ' Q locks the last thing you played, and unlocks it.'));
   const paint = M.piano($('piano'));
   const keys = () => paint([...M.input.held.keys()], {}, { aim: aim ? aim.midis : [], last });
   const named = c => mode === 'show' || c.open || (mode === 'wait' && Date.now() - c.t > 1950);
@@ -74,18 +91,24 @@ main { display: flex; flex-direction: column; gap: 12px; }
     return `${n} semitone${n > 1 ? 's' : ''} too ${d > 0 ? 'high' : 'low'}`;
   }
   function draw(follow) {
-    $('paper').innerHTML = M.staff({ key, labels: true, gap: 64, minWidth: 560, cols: cols.map((c, i) => column(c, c === aim ? 'aim' : !aim && i === cols.length - 1 ? 'now' : '')) });
+    const small = M.phoneSize(), p = $('paper'), end = p.scrollTop + p.clientHeight > p.scrollHeight - 8;
+    const music = cols.map((c, i) => column(c, c === aim ? 'aim' : !aim && i === cols.length - 1 ? 'now' : ''));
+    p.innerHTML = small ? M.page(p, { key, cols: music }) : M.staff({ key, labels: true, gap: 64, minWidth: 560, cols: music });
     const view = aim ? [column(aim, 'aim'), ...tries.slice(-5).map((t, i, a) => column(t, t.hit ? 'aim' : i === a.length - 1 ? 'now' : 'miss', t.hit ? '✓' : '✗'))]
       : cols.length ? [column(cols.at(-1), 'now')] : [];
-    $('scratch').innerHTML = M.staff({ key, labels: true, gap: 46, minWidth: 400, cols: view, guides: aim ? M.analyse(aim.midis, key).notes : [] });
+    $('scratch').innerHTML = M.staff({ key, labels: true, gap: 46, minWidth: small ? 360 : 400, tight: small, cols: view, guides: aim ? M.analyse(aim.midis, key).notes : [] });
     $('head').classList.toggle('locked', !!aim);
     $('say').textContent = verdict();
-    $('lock').textContent = aim ? 'Unlock' : 'Lock last note';
+    const now = cols.length ? column(cols.at(-1), '').label : '–';
+    $('latest').textContent = now; $('latest').classList.toggle('long', now.length > 5);
+    $('lock').textContent = aim ? 'Unlock' : small ? 'Lock last' : 'Lock last note';
     $('lock').disabled = !cols.length;
     $('hear').disabled = !cols.length;
     $('next').disabled = !aim || cols.indexOf(aim) >= cols.length - 1;
     document.querySelectorAll('[data-n]').forEach(x => x.setAttribute('aria-pressed', x.dataset.n === mode));
-    if (follow) $('paper').scrollLeft = 1e6;
+    if (small && aim) p.querySelector('.aim')?.scrollIntoView({ block: 'nearest' });
+    else if (small && (follow || end)) p.scrollTop = 1e6;
+    else if (follow) p.scrollLeft = 1e6;
     keys(); save();
   }
   function lock(c) { aim = c || null; tries = []; got.clear(); hits = 0; last = []; $('meter').style.visibility = 'hidden'; draw(); }
@@ -163,6 +186,8 @@ main { display: flex; flex-direction: column; gap: 12px; }
   $('undo').onclick = () => { stop(); if (cols.pop() === aim) lock(null); else draw(); };
   $('clear').onclick = () => { stop(); cols = []; lock(null); };
   draw();
+  M.onSize($('paper'), () => draw(M.phoneSize())); // turning the phone keeps the newest in view
+  M.dragStaff($('paper'));
 }
 </script>
 </body></html>

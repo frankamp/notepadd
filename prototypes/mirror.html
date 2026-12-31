@@ -4,19 +4,29 @@
 <style>
 main { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 5vw; align-items: center; }
 #staff svg { width: 100%; height: auto; max-height: 52vh; }
-@media (max-width: 700px) { main { grid-template-columns: minmax(0, 1fr); gap: 8px; } }
+@media (max-width: 700px) {
+  .phone main { display: flex; flex-direction: column-reverse; justify-content: flex-end; align-items: stretch; gap: 0; }
+  .phone #stand { flex: 1 1 0; min-height: 0; } .phone #staff { height: 100%; overflow: hidden; } .phone #staff svg { height: 100%; max-height: none; }
+  .phone #name { font-size: clamp(64px, 23vw, 104px); } .phone #name.long { font-size: clamp(36px, 11vw, 52px); }
+  .phone .sub { font-size: 18px; margin-top: 2px; min-height: 1.5em; }
+}
+@media (max-height: 500px) { .phone main { gap: 24px; } .phone #name { font-size: 72px; } .phone #name.long { font-size: 40px; } .phone .sub { font-size: 17px; } .phone #stand { height: 100%; min-height: 0; } .phone #staff { height: 100%; overflow: hidden; } .phone #staff svg { height: 100%; max-height: none; } .phone main { align-items: stretch; } }
+#stand { position: relative; user-select: none; cursor: grab; }
+#hand { position: absolute; right: 0; top: 24%; margin-top: -24px; width: 48px; height: 48px; padding: 0; display: flex; align-items: center; justify-content: center; font: inherit; background: var(--bg); border: 1px solid var(--rule); border-radius: 8px; cursor: pointer; }
+#hand.left { top: 78%; } /* the right hand sits by the treble staff, the left by the bass */
+ #hand text { fill: var(--bg); transform-box: fill-box; transform-origin: center; }
+.phone .bar #latch[aria-pressed=true] { background: var(--rule); }
+.phone main { overflow: hidden; }
 </style>
 <body>
 <main>
-  <div id="staff"></div>
+  <div id="stand"><div id="staff"></div><button id="hand"><svg viewBox="0 0 28 28" width="34" height="34" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"><path d="M10 14V6M14.4 13V3.6M18.8 14V5M23 16V9M9 20 4 14.5"/></g><rect x="8.2" y="12" width="16.6" height="14" rx="5" fill="currentColor"/><text x="16.5" y="23" text-anchor="middle" font-size="10.5" font-weight="700"></text></svg></button></div>
   <div>
     <h1 class="big" id="name"></h1>
     <p class="sub" id="detail"></p>
     <p class="sub" id="notes"></p>
     <div class="opts" style="margin-top:24px">
-      <button id="latch" aria-pressed="true">Hold keys</button>
-      <button id="clear">Clear</button>
-      <span role="group" aria-label="Fingering"><button data-hand="right" aria-pressed="true">Right hand</button> <button data-hand="left" aria-pressed="false">Left hand</button></span>
+      <button id="latch" aria-pressed="true" title="Tapped keys stay down until tapped again">Hold</button>
     </div>
   </div>
 </main>
@@ -27,11 +37,12 @@ main { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap:
 {
   const $ = i => document.getElementById(i);
   let key = 0, hand = 'right', shown = [54, 57, 61]; // opens on F♯m
-  M.setup({ page: 'mirror', ears: true, onKey: k => { key = k; draw(); } });
+  M.setup({ page: 'mirror', ears: true, bar: ['latch'], onKey: k => { key = k; draw(); } });
   const paint = M.piano($('piano'));
   function draw() {
     const a = M.analyse(shown, key), f = M.pianoFingers(a);
-    $('staff').innerHTML = M.staff({ key, cols: [{ notes: a.notes, cls: 'now' }], minWidth: 210 });
+    const small = M.phoneSize(), box = $('staff');
+    box.innerHTML = M.staff({ key, cols: [{ notes: a.notes, cls: 'now' }], minWidth: small ? 150 : 210, tight: small, box: small && [box.clientWidth, box.clientHeight] });
     $('name').textContent = a.name || '–';
     $('name').classList.toggle('long', a.name.length > 6);
     $('detail').textContent = a.detail || 'Play something';
@@ -52,15 +63,22 @@ main { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap:
     draw();
   });
   $('latch').onclick = e => { M.input.latch = !M.input.latch; e.target.setAttribute('aria-pressed', M.input.latch); if (!M.input.latch) M.clear(); };
-  $('clear').onclick = () => { M.clear(); shown = []; draw(); };
-  document.querySelectorAll('[data-hand]').forEach(b => b.onclick = () => {
-    hand = b.dataset.hand;
-    document.querySelectorAll('[data-hand]').forEach(x => x.setAttribute('aria-pressed', x === b));
+  function side(h) { // which hand the finger numbers are for: the same drawing, mirrored
+    hand = h;
+    const b = $('hand'), left = h === 'left', t = b.querySelector('text');
+    b.querySelector('svg').style.transform = left ? 'scaleX(-1)' : '';
+    b.classList.toggle('left', left);
+    t.textContent = left ? 'L' : 'R'; t.style.transform = left ? 'scaleX(-1)' : ''; // the letter stays readable
+    b.title = `Finger numbers: ${h} hand`; b.setAttribute('aria-label', b.title);
     draw();
-  });
+  }
+  $('hand').onclick = () => side(hand === 'left' ? 'right' : 'left');
   M.input.latch = true;
   shown.slice().forEach(m => M.on(m, 'silent'));
-  draw();
+  side(hand);
+  M.onSize($('staff'), draw);
+  M.dragStaff($('stand'), side);
+  M.hint('Drag the staff: sideways for the key, up or down for right or left hand fingers.' + (M.phoneSize() ? ' Hold the microphone for piano or cello.' : ' Keys A to ; play too.'));
 }
 </script>
 </body></html>

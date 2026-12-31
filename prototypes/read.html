@@ -6,11 +6,14 @@ main { display: flex; flex-direction: column; justify-content: center; gap: 20px
 #paper { overflow-x: auto; padding-block: 16px; }
 #paper svg { zoom: 1.5; }
 #msg { font-size: 30px; font-weight: 600; margin: 0; min-height: 1.5em; }
+@media (max-width: 700px) { .phone main { gap: 8px; } .phone #paper { flex: 1 1 0; min-height: 0; } .phone #msg { font-size: 21px; line-height: 1.3; min-height: 2.6em; } .phone main > select { width: 100%; min-height: 48px; } }
+@media (max-height: 500px) { .phone main { gap: 0; } .phone #paper { flex: 1 1 0; min-height: 0; margin-right: 210px; } .phone #msg { font-size: 20px; } .phone main > select { position: absolute; top: 56px; right: 16px; } }
+.phone #paper { overflow: hidden auto; padding: 0; } .phone #paper svg { zoom: 1; display: block; }
 </style>
 <body>
 <main>
-  <div class="opts">
-    <select id="tune" aria-label="Music"></select>
+  <select id="tune" aria-label="Music" style="align-self:flex-start"></select>
+  <div class="opts" data-more>
     <span role="group" aria-label="Instrument"><button data-i="piano" aria-pressed="true">Piano</button> <button data-i="cello" aria-pressed="false">Cello</button></span>
     <button id="names" aria-pressed="false">Show names first</button><button id="again">Start again</button>
   </div>
@@ -30,12 +33,13 @@ main { display: flex; flex-direction: column; justify-content: center; gap: 20px
     ['F♯ natural minor scale', 3, [66, 68, 69, 71, 73, 74, 76, 78]],
   ];
   let tune = 0, cello = false, first = false, at = 0, wrong = null, miss = 0;
-  M.setup({ page: 'read', hasKey: false });
+  M.setup({ page: 'read', hasKey: false, bar: ['again'] });
   const paint = M.piano($('piano'));
   const line = () => T[tune][2].map(m => cello ? m - 12 : m);
   function draw() {
     const [, key] = T[tune], ms = line();
-    $('paper').innerHTML = M.staff({
+    const small = M.phoneSize();
+    $('paper').innerHTML = (small ? o => M.page($('paper'), { ...o, whole: true, gap: 44 }) : M.staff)({
       clef: cello ? 'bass' : 'treble', key, labels: true, gap: 50,
       cols: ms.map((m, i) => {
         const l = M.spellIn(m, key), notes = [{ midi: m, l }];
@@ -60,6 +64,7 @@ main { display: flex; flex-direction: column; justify-content: center; gap: 20px
   $('again').onclick = reset;
   document.querySelectorAll('button[data-i]').forEach(b => b.onclick = () => { cello = b.dataset.i === 'cello'; document.querySelectorAll('button[data-i]').forEach(q => q.setAttribute('aria-pressed', q === b)); reset(); });
   reset();
+  M.onSize($('paper'), draw);
 }
 </script>
 </body></html>

@@ -87,13 +87,23 @@ const M = (() => {
   };
 
   // cols: [{notes:[{midi,l,cls}], label, cls}]
-  function staff({ clef = 'grand', key = 0, cols = [], gap = 60, minWidth = 0, labels = false, guides = [], fit = false }) {
+  // tight: no spare room above and below. box [w, h]: draw the lines wide enough to fill it. from: number of the first column.
+  function staff({ clef = 'grand', key = 0, cols = [], gap = 60, minWidth = 0, labels = false, guides = [], fit = false, tight = false, box = null, from = 0 }) {
     const staves = clef === 'grand' ? [{ ...CLEF.treble, y: 110 }, { ...CLEF.bass, y: 210 }] : [{ ...CLEF[clef], y: 110 }];
     const x0 = 48 + Math.abs(key) * 10 + 34;
-    const W = Math.max(minWidth, x0 + cols.length * gap);
     const H = staves.at(-1).y + (labels ? 72 : 60);
     const t = (x, y, g, c = '') => `<text class="mus ${c}" x="${x}" y="${y}">${g}</text>`;
-    let s = '', top = 0, low = H; // fit: grow the drawing for notes far off the staff
+    let s = '', top = 0, low = H, labelAt = H - 14; // fit: grow the drawing for notes far off the staff
+    if (fit || tight) {
+      const room = tight ? 14 : 25;
+      if (tight) { top = 48; low = staves.at(-1).y + (clef === 'treble' ? 24 : 14); }
+      for (const n of cols.flatMap(c => c.notes)) {
+        const st = staves.length > 1 && n.midi < 60 ? staves[1] : staves[0], y = st.y - (step(n.midi, n.l) - st.bottom) * 5;
+        top = Math.min(top, y - room); low = Math.max(low, y + room);
+      }
+      if (tight && labels) { labelAt = low + 16; low += 26; }
+    }
+    const W = Math.max(minWidth, x0 + cols.length * gap, box && box[1] > 0 ? (low - top) * box[0] / box[1] : 0);
     for (const st of staves) {
       for (let i = 0; i < 5; i++) s += `<line class="ln" x1="0" x2="${W}" y1="${st.y - i * 10}" y2="${st.y - i * 10}"/>`;
       s += t(8, st.y - st.at * 5, st.glyph);
@@ -115,7 +125,6 @@ const M = (() => {
         shifted = prev !== null && sp + st.bottom - prev <= 1 && !shifted;
         prev = sp + st.bottom;
         const x = cx + (shifted ? 12 : 0);
-        if (fit) { top = Math.min(top, y - 25); low = Math.max(low, y + 25); }
         for (let k = -2; k >= sp; k -= 2) g += `<line class="ln" x1="${x - 5}" x2="${x + 17}" y1="${st.y - k * 5}" y2="${st.y - k * 5}"/>`;
         for (let k = 10; k <= sp; k += 2) g += `<line class="ln" x1="${x - 5}" x2="${x + 17}" y1="${st.y - k * 5}" y2="${st.y - k * 5}"/>`;
         g += t(x, y, '\uE0A4', 'head ' + (n.cls || ''));
@@ -126,11 +135,61 @@ const M = (() => {
           g += t(cx - 13 - col * 11, y, GLYPH[acc(n.l)], 'head ' + (n.cls || ''));
         }
       }
-      if (c.label) g += `<text class="lab" x="${cx + 6}" y="${H - 14}">${c.label}</text>`;
-      s += `<g class="col ${c.cls || ''}" data-i="${i}">${g}</g>`;
+      if (c.label) g += `<text class="lab" x="${cx + 6}" y="${labelAt}">${c.label}</text>`;
+      s += `<g class="col ${c.cls || ''}" data-i="${from + i}">${g}</g>`;
     });
     return `<svg class="staff" viewBox="0 ${top} ${W} ${low - top}" width="${W}" height="${low - top}" role="img" aria-label="${cols.at(-1)?.label || 'staff'}">${s}</svg>`;
   }
+
+  // For a phone: the music runs over as many lines as it needs, like a printed page, and fills the box.
+  // whole: as large as possible with everything in view. Otherwise the size stays put and the page scrolls.
+  function page(el, { cols, gap = 46, whole = false, ...o }) {
+    const w = el.clientWidth, h = el.clientHeight, x0 = 82 + Math.abs(o.key || 0) * 10, tall = (o.clef || 'grand') === 'grand' ? 205 : 112;
+    if (!w || !h) return '';
+    const fits = z => Math.max(1, Math.floor((w / z - x0 - 24) / gap) + 1);
+    let z;
+    if (whole) for (z = 2.4; z > .9 && Math.ceil(cols.length / fits(z)) * tall * z > h; z -= .05);
+    else z = Math.min(1.5, Math.max(.8, h / tall / Math.max(1, Math.round(h / tall / 1.1))));
+    const n = fits(z), rows = [];
+    for (let i = 0; i === 0 || i < cols.length; i += n) rows.push(cols.slice(i, i + n));
+    return rows.map((r, i) => staff({ ...o, cols: r, gap: Math.min(gap, (w / z - x0) / r.length), minWidth: w / z, tight: true, labels: true, from: i * n }).replace('<svg ', '<svg style="width:100%;height:auto" ')).join('');
+  }
+  // Press the music and drag: sideways walks through the keys, one sharp or flat at a time;
+  // up is the right hand and down the left, where a page has fingerings (onHand).
+  let setKey = null; // {now, to(k)}, from setup
+  function dragStaff(el, onHand) {
+    const order = KEYS.map(k => k[1]).sort((a, b) => a - b), label = k => KEYS.find(q => q[1] === k)[0];
+    const show = document.createElement('div'); show.className = 'choice'; document.body.append(show);
+    let at = null, axis = '', first = 0, gone;
+    el.style.touchAction = onHand ? 'none' : 'pan-y';
+    const say = html => { clearTimeout(gone); const r = el.getBoundingClientRect(); show.innerHTML = html; show.style.cssText = `left:${r.left}px;width:${r.width}px;top:${Math.max(4, r.top - 20)}px`; show.classList.add('on'); };
+    const keys = i => say([-2, -1, 0, 1, 2].map(d => { const k = order[i + d]; return d ? `<span>${k === undefined ? '' : label(k).split(' ')[0]}</span>` : `<b>${label(k)}</b>`; }).join(''));
+    el.addEventListener('pointerdown', e => { if (e.isPrimary && e.button === 0 && !e.target.closest('button')) { at = [e.clientX, e.clientY]; axis = ''; first = order.indexOf(setKey.now); } });
+    el.addEventListener('pointermove', e => {
+      if (!at || !e.isPrimary) return;
+      const dx = e.clientX - at[0], dy = e.clientY - at[1];
+      if (!axis) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) return;
+        axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+        if (axis === 'y' && !onHand) return at = null; // scrolling
+        el.setPointerCapture(e.pointerId);
+      }
+      if (axis === 'x') {
+        const i = Math.max(0, Math.min(order.length - 1, first + Math.round(dx / 32)));
+        if (order[i] !== setKey.now) setKey.to(order[i]);
+        keys(i);
+      } else if (Math.abs(dy) > 24) { const h = dy < 0 ? 'right' : 'left'; onHand(h); say(`<b>${h === 'right' ? 'Right' : 'Left'} hand</b>`); }
+    });
+    const end = () => { at = null; clearTimeout(gone); gone = setTimeout(() => show.classList.remove('on'), 500); };
+    el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+    el.addEventListener('click', e => { if (axis) { e.stopPropagation(); axis = ''; } }, true); // a drag is not a tap on a note
+  }
+  // How a page works. On a phone it would cover the music, so there it shows on the first visit only.
+  function hint(text) {
+    try { const k = 'hint ' + location.pathname; if (PHONE_SIZE.matches) { if (localStorage[k]) return; localStorage[k] = 1; } } catch {}
+    document.getElementById('status').textContent = text;
+  }
+  const onSize = (el, f) => new ResizeObserver(f).observe(el);
 
   // ---------- pitch from audio (YIN), one note at a time ----------
   function detect(buf, sr, lo = 55, hi = 2100) {
@@ -202,10 +261,11 @@ const M = (() => {
     addEventListener('blur', () => { down.clear(); if (!input.latch) clear(); });
   }
 
+  let ports = null;
   async function midi(say) {
     if (!navigator.requestMIDIAccess) return say('This browser has no MIDI. Use Chrome.');
     try {
-      const a = await navigator.requestMIDIAccess();
+      const a = ports ||= await navigator.requestMIDIAccess();
       const hook = () => {
         const ins = [...a.inputs.values()];
         ins.forEach(p => p.onmidimessage = ({ data: [s, n, v] }) => {
@@ -365,25 +425,96 @@ const M = (() => {
   const KEYS = [['D♭ / B♭m', -5], ['A♭ / Fm', -4], ['E♭ / Cm', -3], ['B♭ / Gm', -2], ['F / Dm', -1], ['C / Am', 0], ['G / Em', 1], ['D / Bm', 2], ['A / F♯m', 3], ['E / C♯m', 4], ['B / G♯m', 5], ['F♯ / D♯m', 6]];
   const APP = typeof location !== 'undefined' && location.hostname === 'appassets.androidplatform.net'; // inside the Android app
   const PAGES = [['mirror', 'Mirror'], ['trail', 'Trail'], ['cello', 'Cello'], ['read', 'Read'], ['collect', 'Teach it'], ['lab', 'Lab']].filter(([p]) => !APP || p !== 'collect'); // recording needs serve.js
-  function setup({ page, key = 0, base = 60, hasKey = true, tools = true, ears = false, onKey = () => {} }) {
+  // On a phone the music gets the screen. One bar holds Listen, the page's own main buttons (`bar`) and Options;
+  // Options opens a sheet with the rest: the header's tools and whatever the page marks with data-more.
+  const svg = d => `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const ICON = {
+    mic: svg('<rect x="9" y="2.5" width="6" height="11.5" rx="3" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7"/>'),
+    gear: svg('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>'),
+    piano: svg('<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M9 13v6M15 13v6"/><path d="M9 5v8M15 5v8" stroke-width="4.4" stroke-linecap="butt"/>'),
+    cello: svg('<path d="M12 1.5v8M12 19.5v3"/><path d="M12 7.5c-3 0-4 1.6-4 3.2 0 1.300.9 1.700.9 2.600S6.500 14.700 6.500 16.700c0 2 2.200 3.200 5.500 3.200s5.500-1.200 5.500-3.200c0-2-2.400-2.500-2.400-3.400s.9-1.300.9-2.600c0-1.600-1-3.200-4-3.200z" fill="currentColor"/>'),
+  };
+  const PHONE_SIZE = typeof matchMedia === 'undefined' ? {} : matchMedia('(max-width: 700px), (max-height: 500px)');
+  function phoneLayout(h, ids, ears) {
+    const small = PHONE_SIZE, at = document.querySelector('main + .piano');
+    const make = (tag, cls, html = '') => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; };
+    const bar = make('div', 'bar'), sheet = make('dialog', 'sheet'), more = make('button', 'more', ICON.gear), done = make('button', 'done', 'Done');
+    const tools = h.querySelector('.tools'), status = h.querySelector('#status');
+    more.setAttribute('aria-label', 'Options'); more.title = 'Options'; sheet.setAttribute('aria-label', 'Options');
+    more.onclick = () => sheet.showModal(); done.onclick = () => sheet.close();
+    sheet.onclick = e => { if (e.target === sheet) sheet.close(); }; // a tap beside it
+    if (at) at.before(bar); else document.querySelector('main').after(bar);
+    document.body.append(sheet);
+    if (tools) sheet.append(make('div', 'opts', `${ears ? '<label>Microphone hears <select id="ear"><option value="piano">Piano</option><option value="cello">Cello</option></select></label>' : ''}<button id="midi">Connect a MIDI piano</button>`));
+    sheet.append(done);
+    if (tools) { // on a phone messages show for a moment, then make room for the music
+      let gone;
+      addEventListener('pointerdown', () => status.classList.remove('show'));
+      new MutationObserver(() => { status.classList.add('show'); clearTimeout(gone); gone = setTimeout(() => status.classList.remove('show'), 2000 + 45 * status.textContent.length); }).observe(status, { childList: true, characterData: true, subtree: true });
+    }
+    const by = id => document.getElementById(id), homes = new Map();
+    const move = (el, to) => { if (!el) return; if (!homes.has(el)) { const mark = document.createComment(''); el.before(mark); homes.set(el, mark); } to.append(el); };
+    const arrange = () => {
+      document.documentElement.classList.toggle('phone', small.matches);
+      if (small.matches) {
+        ['mic', ...ids].forEach(id => move(by(id), bar));
+        [...document.querySelectorAll('[data-more]')].forEach(el => move(el, sheet));
+        if (tools) { move(tools, sheet); move(status, bar); }
+        bar.append(more); sheet.append(done);
+      } else {
+        sheet.close();
+        homes.forEach((mark, el) => mark.after(el));
+        if (tools) tools.append(more); else more.remove();
+      }
+    };
+    small.addEventListener('change', arrange);
+    arrange();
+  }
+
+  function setup({ page, key = 0, base = 60, hasKey = true, tools = true, ears = false, bar = [], onKey = () => {} }) {
     input.base = base;
     const h = document.createElement('header');
     h.innerHTML = `<nav>${PAGES.map(([p, n]) => `<a href="${p}.html"${p === page ? ' aria-current="page"' : ''}>${n}</a>`).join('')}</nav>
       <div class="tools">${hasKey ? `<label>Key <select id="key">${KEYS.map(([n, v]) => `<option value="${v}"${v === key ? ' selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
-      <button id="midi">Connect piano (MIDI)</button><button id="mic">Microphone</button>${ears ? '<select id="ear" aria-label="The microphone listens to a"><option value="piano">hears piano</option><option value="cello">hears cello</option></select>' : ''}<label><input type="checkbox" id="snd" checked> Sound</label></div>
-      <p id="status" role="status">${APP ? 'Tap the keys, or turn on the microphone and play.' : 'Play with the mouse or the computer keys A to ; (W E T Y U O P are the black keys). Z and X change octave.'}</p>`;
+      <button id="mic" aria-pressed="false" aria-label="Listen">${ICON.mic}<span id="what"></span></button></div>
+      <p id="status" role="status">${PHONE_SIZE.matches ? 'Tap the microphone and play.' + (ears ? ' Hold it to choose piano or cello.' : '') : 'Play with the mouse or the computer keys A to ; (W E T Y U O P are the black keys). Z and X change octave.'}</p>`;
     document.body.prepend(h);
-    if (!tools) return h.querySelector('.tools').remove(); // the page brings its own controls
-    const $ = i => h.querySelector('#' + i), say = t => $('status').textContent = t;
-    $('midi').onclick = () => midi(say);
+    if (!tools) h.querySelector('.tools').remove(); // the page brings its own controls
+    phoneLayout(h, bar, ears);
+    if (!tools) return;
+    const $ = i => document.getElementById(i), say = t => $('status').textContent = t;
+    $('midi').onclick = () => { document.querySelector('.sheet').close(); midi(say); };
+    const found = t => { if (t.startsWith('Listening')) say(t); }; // connect by itself where that needs no question
+    if (APP) midi(found); else navigator.permissions?.query({ name: 'midi' }).then(p => { if (p.state === 'granted') midi(found); }, () => {});
     let busy = Promise.resolve(); // one change at a time: turning on takes a moment
-    const toggleMic = () => busy = busy.then(async () => { await microphone(say); $('mic').setAttribute('aria-pressed', !!mic); });
-    $('mic').onclick = toggleMic;
+    const toggleMic = () => busy = busy.then(async () => { await microphone(say); $('mic').setAttribute('aria-pressed', !!mic); $('mic').setAttribute('aria-label', mic ? 'Stop listening' : 'Listen'); });
+    let chose = false; // the press that opened the choice is not also a tap
+    $('mic').onclick = () => { if (chose) chose = false; else toggleMic(); };
     if (ears) { // the note model knows pianos only; bow.js knows the cello
-      const choose = v => { input.ear = v; input.finder = v === 'cello' ? Bow.hear : null; $('ear').value = v; try { localStorage.ear = v; } catch {} };
+      const choose = v => { input.ear = v; input.finder = v === 'cello' ? Bow.hear : null; $('ear').value = v; $('what').innerHTML = ICON[v]; try { localStorage.ear = v; } catch {} };
       let was = 'piano'; try { was = localStorage.ear || was; } catch {}
       choose(was);
-      $('ear').onchange = e => { const v = e.target.value; e.target.blur(); busy.then(() => { const on = !!mic; if (on) toggleMic(); busy.then(() => { choose(v); if (on) toggleMic(); }); }); };
+      const change = (v, start) => busy.then(() => { const on = !!mic; if (on && input.ear === v) return; if (on) toggleMic(); busy.then(() => { choose(v); if (on || start) toggleMic(); }); });
+      $('ear').onchange = e => { e.target.blur(); change(e.target.value); };
+      // Hold the microphone (or right-click it) to choose what it listens to.
+      const pick = document.createElement('dialog'); let hold, fresh = false; // fresh: the finger that opened it is still down
+      pick.className = 'sheet pick'; pick.setAttribute('aria-label', 'Listen to');
+      pick.innerHTML = ['piano', 'cello'].map(v => `<button data-v="${v}">${ICON[v]} ${v[0].toUpperCase() + v.slice(1)}</button>`).join('');
+      document.body.append(pick);
+      const ask = () => { clearTimeout(hold); if (pick.open) return; chose = fresh = true; pick.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === input.ear)); pick.showModal(); };
+      const take = b => { pick.close(); if (b) change(b.dataset.v, true); };
+      pick.onclick = e => { if (fresh) return; const b = e.target.closest('[data-v]'); if (b || e.target === pick) take(b); };
+      addEventListener('pointerup', e => { // slide onto a choice and let go, or let go and then tap one
+        if (!fresh) return;
+        const b = document.elementFromPoint(e.clientX, e.clientY)?.closest('.pick [data-v]');
+        if (b) take(b);
+        setTimeout(() => fresh = false, 50); // after the click this release may cause
+      }, true);
+      pick.onclose = () => setTimeout(() => chose = fresh = false, 60);
+      $('mic').addEventListener('pointerdown', e => { chose = false; if (e.button === 0) hold = setTimeout(ask, 450); });
+      for (const t of ['pointerup', 'pointerleave', 'pointercancel']) $('mic').addEventListener(t, () => clearTimeout(hold));
+      $('mic').oncontextmenu = e => { e.preventDefault(); ask(); };
+      $('mic').title = 'Listen. Hold to choose piano or cello';
     }
     try { if (sessionStorage.mic) toggleMic(); } catch {} // stay on across pages and live reloads
     let back = false; // in the app, let go of the microphone while something else is on screen
@@ -391,8 +522,10 @@ const M = (() => {
       if (document.hidden && mic) { back = true; toggleMic(); } else if (!document.hidden && back) { back = false; toggleMic(); }
     });
     addEventListener('pointerdown', () => { if (ctx?.state === 'suspended') ctx.resume(); });
-    $('snd').onchange = e => input.sound = e.target.checked;
-    if (hasKey) $('key').onchange = e => { e.target.blur(); onKey(+e.target.value); };
+    if (hasKey) {
+      setKey = { now: key, to: k => { setKey.now = k; $('key').value = k; onKey(k); } };
+      $('key').onchange = e => { e.target.blur(); setKey.to(+e.target.value); };
+    }
     computerKeys();
   }
 
@@ -410,14 +543,19 @@ const M = (() => {
     el.addEventListener('pointerdown', e => { const k = e.target.closest('[data-m]'); if (k) { e.preventDefault(); down.set(e.pointerId, +k.dataset.m); press(+k.dataset.m); } });
     addEventListener('pointerup', up); addEventListener('pointercancel', up);
     if (el.scrollWidth > el.clientWidth) el.scrollLeft = el.scrollWidth * whites.indexOf(60) / whites.length - 20; // narrow screens open at middle C
-    return (midis, marks = {}, { aim = [], last = [] } = {}) => el.querySelectorAll('[data-m]').forEach(k => {
+    const reveal = midis => { // on a phone, slide to the notes being played when none of them is in view
+      if (!midis.length || el.scrollWidth <= el.clientWidth) return;
+      const mid = m => (el.querySelector(`[data-m="${m}"]`)?.offsetLeft ?? -1e4) + 12, xs = midis.map(mid).filter(x => x > 0);
+      if (xs.length && !xs.some(x => x > el.scrollLeft && x < el.scrollLeft + el.clientWidth)) el.scrollTo({ left: (Math.min(...xs) + Math.max(...xs)) / 2 - el.clientWidth / 2, behavior: 'smooth' });
+    };
+    return (midis, marks = {}, { aim = [], last = [] } = {}) => { reveal(midis); el.querySelectorAll('[data-m]').forEach(k => {
       const m = +k.dataset.m; k.classList.toggle('lit', midis.includes(m));
       k.classList.toggle('last', last.includes(m)); k.classList.toggle('aim', aim.includes(m));
       k.querySelector('b')?.remove();
       if (marks[m]) k.insertAdjacentHTML('beforeend', `<b>${marks[m]}</b>`);
-    });
+    }); };
   }
 
-  return { mod, name, full, spellIn, step, analyse, pianoFingers, staff, detect, input, on, off, hear, computerKeys, midi, press, release, clear, setup, APP, phone, piano, listen: f => listeners.push(f) };
+  return { mod, name, full, spellIn, step, analyse, pianoFingers, staff, page, onSize, dragStaff, hint, detect, input, on, off, hear, computerKeys, midi, press, release, clear, setup, phoneSize: () => document.documentElement.classList.contains('phone'), APP, phone, piano, listen: f => listeners.push(f) };
 })();
 if (typeof module !== 'undefined') module.exports = M;

@@ -18,7 +18,11 @@ output { min-width: 3.2em; font-variant-numeric: tabular-nums; }
 #heard .lit { background: #2b86e0; } #heard .last { background: #a9cdf2; } #heard .bk.last { background: #2c5f94; }
 .tag { padding: 0 24px; font-weight: 600; }
 #about { padding: 14px 24px 28px; } #about summary { cursor: pointer; font-weight: 600; font-size: 18px; min-height: 32px; } #about div { columns: 2 340px; column-gap: 48px; max-width: 1100px; } #about p { margin: 10px 0; break-inside: avoid; } #about a { color: var(--felt); }
-@media (max-width: 700px) { .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .tag { padding-inline: 16px; } }
+@media (max-width: 700px) { .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .pair > :last-child { grid-column: 1 / 3; } .tag { padding-inline: 16px; } }
+.phone body { height: auto; min-height: 100dvh; overflow: visible; } .phone main { flex: none; overflow: visible; } .phone .bar { order: 9; position: sticky; bottom: 0; background: var(--bg); z-index: 3; border-top: 1px solid var(--rule); }
+.phone .sheet input[type=range] { flex: 1; } .phone main > label { display: flex; align-items: center; gap: 10px; } .phone main > label select { flex: 1; min-height: 48px; }
+.phone main + .bar + .tag + .piano .keys, .phone #heard .keys { height: 100px; }
+.phone #live { display: none; } .phone #live.on { display: block; } .phone .pair { flex: none; gap: 12px 20px; } .phone #log { min-height: 0; margin: 0; } .phone .pair svg { height: 20vh; } .phone #ms { font-size: 44px; }
 </style>
 <body>
 <main>
@@ -26,11 +30,13 @@ output { min-width: 3.2em; font-variant-numeric: tabular-nums; }
     <button id="go">Pause</button>
     <label>Sound <select id="src"><option value="iowa">Iowa piano, never trained on</option><option value="salamander">Yamaha, trained on</option><option value="mic">My microphone</option></select></label>
     <strong id="live">Microphone off</strong>
-    <button id="midi">MIDI piano</button>
-    <label>Out of tune <input type="range" id="tune" min="0" max="40" value="0"><output id="tune-o"></output></label>
-    <label>Noise <input type="range" id="noise" min="0" max="100" value="0"><output id="noise-o"></output></label>
-    <label>Guess at <input type="range" id="guess" min="5" max="95" value="50"><output id="guess-o"></output></label>
-    <label>Sure at <input type="range" id="sure" min="5" max="95" value="50"><output id="sure-o"></output></label>
+    <div class="opts" data-more>
+      <button id="midi">MIDI piano</button>
+      <label>Out of tune <input type="range" id="tune" min="0" max="40" value="0"><output id="tune-o"></output></label>
+      <label>Noise <input type="range" id="noise" min="0" max="100" value="0"><output id="noise-o"></output></label>
+      <label>Guess at <input type="range" id="guess" min="5" max="95" value="50"><output id="guess-o"></output></label>
+      <label>Sure at <input type="range" id="sure" min="5" max="95" value="50"><output id="sure-o"></output></label>
+    </div>
   </div>
   <div class="pair">
     <div><h2>You played</h2><div id="mine"></div></div>
@@ -55,7 +61,7 @@ output { min-width: 3.2em; font-variant-numeric: tabular-nums; }
 <script>
 {
   const $ = i => document.getElementById(i), abs = () => performance.timeOrigin + performance.now();
-  M.setup({ page: 'lab', hasKey: false, tools: false });
+  M.setup({ page: 'lab', hasKey: false, tools: false, bar: ['go'] });
   M.input.sound = false; M.computerKeys(); // the page makes its own sound, so the model hears exactly what you do
   const status = t => $('status').textContent = t;
   const paintMe = M.piano($('piano'), 21, 108), paintIt = M.piano($('heard'), 21, 108);
@@ -63,9 +69,9 @@ output { min-width: 3.2em; font-variant-numeric: tabular-nums; }
   let failed = '', paused = false, ctx, node, mic, info = null, loaded = null, id = 0, plays = [], shown = [], cost = '', guessed = new Set(), sounding = [], mine = [], heard = [];
   const tally = { played: 0, right: 0, wrong: 0, back: 0, ms: [] }, cents = Array.from({ length: 88 }, () => Math.random() * 2 - 1);
 
-  const say = () => status(failed || `${info ? `Model “${info.name}”${info.step ? `, training step ${info.step}` : ''}.` : M.APP ? 'Loading the model.' : 'Waiting for a model. It appears here when training saves one.'} ${cost} ${M.APP ? 'Tap the upper piano to play.' : 'Play with the mouse or computer keys A to ;'}`);
+  const say = () => status(failed || `${info ? `Model “${info.name}”${info.step ? `, training step ${info.step}` : ''}.` : M.APP ? 'Loading the model.' : 'Waiting for a model. It appears here when training saves one.'} ${cost} ${M.phoneSize() ? 'Tap the upper piano to play.' : 'Play with the mouse or computer keys A to ;'}`);
   const draw = () => {
-    const one = ms => { const a = M.analyse(ms, 0); return M.staff({ cols: ms.length ? [{ notes: a.notes, cls: 'now', label: a.name }] : [], minWidth: 210, labels: true, fit: true }); };
+    const one = ms => { const a = M.analyse(ms, 0); return M.staff({ cols: ms.length ? [{ notes: a.notes, cls: 'now', label: a.name }] : [], minWidth: M.phoneSize() ? 150 : 210, labels: true, fit: true, tight: M.phoneSize() }); };
     $('mine').innerHTML = one(mine); $('its').innerHTML = one(heard);
     const n = tally.ms.length, mid = [...tally.ms].sort((a, b) => a - b)[n >> 1];
     $('sum').textContent = n || tally.wrong ? `${tally.right} of ${tally.played} heard, half within ${Math.round(mid)} ms. ${tally.wrong} wrong, ${tally.back} taken back.` : '';
@@ -133,7 +139,7 @@ output { min-width: 3.2em; font-variant-numeric: tabular-nums; }
     const name = $('src').value, me = ++turn;
     silence();
     for (const k of ['tune', 'noise']) $(k).disabled = name === 'mic';
-    $('live').textContent = name === 'mic' ? 'Microphone on' : 'Microphone off';
+    $('live').textContent = name === 'mic' ? 'Microphone on' : 'Microphone off'; $('live').classList.toggle('on', name === 'mic');
     try {
       if (name === 'mic') {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });

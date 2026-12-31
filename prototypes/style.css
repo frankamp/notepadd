@@ -49,5 +49,47 @@ main { flex: 1; padding: 12px 24px; }
 .keys .lit { background: #d3203f; color: #fff; }
 .keys .lit small { color: #fff; }
 .keys b { font-size: 17px; line-height: 1.3; }
-@media (max-width: 700px) { header, main { padding-inline: 16px; } }
-@media (max-width: 700px) { main + .piano { position: sticky; bottom: 0; z-index: 2; } main + .piano .keys { height: 150px; } } /* always in reach on a phone */
+
+.choice { position: fixed; z-index: 9; display: flex; align-items: center; justify-content: center; gap: 14px; min-height: 56px; background: var(--ink); color: var(--bg); border-radius: 10px; font-size: 18px; opacity: 0; pointer-events: none; transition: opacity .15s; user-select: none; }
+.choice.on { opacity: 1; } .choice b { font-size: 26px; min-width: 5.2em; text-align: center; white-space: nowrap; } .choice span { min-width: 1.6em; text-align: center; opacity: .7; }
+
+/* ---------- phone: music.js puts .phone on <html>, a .bar at the bottom and a .sheet for the rest ---------- */
+.bar { display: none; }
+#mic, .more { display: inline-flex; align-items: center; justify-content: center; gap: 6px; -webkit-touch-callout: none; user-select: none; }
+#mic { touch-action: none; } /* so a finger can slide from it onto a choice */
+#mic svg, .more svg { flex: none; } #what { display: inline-flex; } #what svg { width: 20px; height: 20px; }
+.tools #mic[aria-pressed=true] { background: var(--felt); border-color: var(--felt); color: var(--bg); }
+.phone body { height: 100dvh; overflow: hidden; position: relative; }
+.phone header { padding: 2px 16px 0; }
+.phone nav { width: 100%; justify-content: space-between; gap: 8px; font-size: 17px; }
+.phone nav a { padding: 10px 0 7px; }
+.phone .bar { position: relative; }
+.phone .bar #status { position: absolute; z-index: 4; left: 16px; right: 16px; bottom: calc(100% + 4px); background: var(--ink); color: var(--bg); border-radius: 8px; padding: 10px 14px; font-size: 15px; line-height: 1.35; opacity: 0; pointer-events: none; transition: opacity .2s; }
+.phone .bar #status.show { opacity: 1; }
+.phone main { padding: 4px 16px; overflow-y: auto; min-height: 0; }
+.phone .bar { display: flex; flex: none; gap: 8px; padding: 8px 16px; }
+.phone .bar .more { flex: none; width: 52px; padding: 0; }
+.phone .bar button:not(.more) { flex: 1; } .phone .bar button { font: inherit; font-weight: 600; background: none; border: 1px solid var(--rule); border-radius: 8px; padding: 0 10px; min-height: 52px; white-space: nowrap; }
+.phone .bar .more { padding: 0; }
+.phone .bar #mic { flex: 1.6; background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.phone .bar #mic[aria-pressed=true] { background: var(--felt); border-color: var(--felt); color: #fff; }
+@media (prefers-color-scheme: dark) { .phone .bar #mic[aria-pressed=true] { color: #171516; } }
+.phone main + .bar + .piano .keys { height: clamp(124px, 27dvh, 260px); }
+.sheet { position: fixed; border: 0; background: var(--bg); color: var(--ink); width: 100%; max-width: 420px; max-height: 85dvh; overflow-y: auto; border-radius: 14px; padding: 20px 16px; }
+.phone .sheet { inset: auto 0 0; max-width: 560px; margin: 0 auto; border-radius: 14px 14px 0 0; }
+.sheet.pick[open] { flex-direction: row; } .pick button { font: inherit; font-size: 18px; font-weight: 600; min-height: 72px !important; flex: 1 1 0 !important; display: flex; align-items: center; justify-content: center; gap: 10px; background: none; border: 1px solid var(--rule); border-radius: 8px; cursor: pointer; }
+.pick button[aria-pressed=true] { background: var(--ink); color: var(--bg); }
+.sheet label select { flex: 1; }
+.sheet[open] { display: flex; flex-direction: column; gap: 16px; }
+.sheet::backdrop { background: #0008; }
+.sheet .opts, .sheet .tools { width: 100%; margin: 0 !important; gap: 10px; }
+.sheet span[role=group], .sheet .opts .opts { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
+.sheet button, .sheet select { min-height: 48px; flex: 1 1 auto; }
+.sheet label { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; }
+.sheet input[type=checkbox] { width: 24px; height: 24px; accent-color: var(--felt); }
+.sheet .done { font: inherit; font-weight: 600; background: var(--ink); color: var(--bg); border: 0; border-radius: 8px; min-height: 52px; flex: none; }
+@media (max-height: 500px) { /* sideways: the bar moves up beside the page names */
+  .phone nav { width: auto; gap: 18px; } .phone .bar #status { left: auto; width: 320px; bottom: auto; top: 100%; }
+  .phone .bar { position: absolute; top: 0; right: 0; padding: 4px 16px; z-index: 3; } .phone .bar button, .phone .bar #mic { flex: none; min-height: 44px; padding: 0 16px; }
+  .phone main + .bar + .piano .keys { height: 92px; }
+}
