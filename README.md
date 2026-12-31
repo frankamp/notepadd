@@ -21,7 +21,7 @@ Open http://localhost:8123 in Chrome. Pages reload when you change a file in `pr
 | Cello | Fingerboard, finger numbers and positions beside the staff |
 | Read | A line of music that waits for the right note |
 | Teach it | Records your own piano, key by key, to train the [note model](ml/README.md) |
-| Lab | Play a keyboard and watch what the note model hears, and how fast. Needs a trained model: see [ml](ml/README.md) |
+| Lab | Play a keyboard and watch what the note model hears, and how fast. The model is included and still learning, so expect some wrong notes |
 
 ## Ways to play
 
@@ -29,3 +29,19 @@ Open http://localhost:8123 in Chrome. Pages reload when you change a file in `pr
 - **Computer keys:** `A` to `;` are the white keys, and `W E T Y U O P` the black ones. `Z` and `X` change octave. In Trail, `Q` locks or unlocks the last note.
 - **Microphone:** click Microphone and allow it. It hears one note at a time for now, so chords need MIDI.
 - **MIDI piano:** plug it in, then click Connect piano. Safari does not support this.
+
+## Train the note model
+
+The model that listens to the piano is in [`ml/`](ml/README.md), with its weights. You do not need this to use the app.
+
+```sh
+cd ml
+./download.sh                  # piano samples, about 800 MB
+uv run train.py --name base    # about an hour on an M1 Max
+```
+
+## Credits
+
+- Piano sounds: [Salamander Grand Piano](https://github.com/sfzinstruments/SalamanderGrandPiano) by Alexander Holm, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), and the [University of Iowa Musical Instrument Samples](https://theremin.music.uiowa.edu/MIS.html). Both shortened and resampled for the Lab.
+- Music font: [Bravura](https://github.com/steinbergmedia/bravura) by Steinberg, SIL Open Font License.
+- [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) by Microsoft, MIT.

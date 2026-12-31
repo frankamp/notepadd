@@ -7,20 +7,22 @@ main { display: flex; flex-direction: column; gap: 14px; }
 input[type=range] { width: 110px; accent-color: var(--felt); }
 output { min-width: 3.2em; font-variant-numeric: tabular-nums; }
 .pair { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3vw; align-items: center; flex: 1; }
-.pair h2 { font-size: 18px; margin: 0; } .pair svg { width: 100%; height: 21vh; }
-#ms { font-size: clamp(56px, 8vw, 110px); font-weight: 700; line-height: 1; letter-spacing: -.03em; }
+.pair h2 { font-size: 18px; margin: 0; } .pair svg { width: 100%; height: 18vh; }
+#ms { font-size: clamp(44px, 5.5vw, 76px); font-weight: 700; line-height: 1; letter-spacing: -.03em; }
+#split { display: flex; height: 12px; margin: 8px 0 4px; background: var(--rule); } #split i { background: var(--aim); } #split i + i { background: var(--felt); }
+#why { margin: 0; font-weight: 600; } .pair .sub { font-size: 16px; }
 #log { list-style: none; margin: 8px 0 0; padding: 0; font-variant-numeric: tabular-nums; min-height: 7.5em; }
 #log .bad { color: var(--felt); }
-.piano .keys { height: clamp(90px, 15vh, 150px); }
+.piano .keys { height: clamp(84px, 13vh, 150px); }
 #heard { border-top-color: var(--aim); } #heard button { pointer-events: none; }
 #heard .lit { background: #2b86e0; } #heard .last { background: #a9cdf2; } #heard .bk.last { background: #2c5f94; }
-.tag { padding: 4px 24px; font-weight: 600; }
+.tag { padding: 0 24px; font-weight: 600; }
 @media (max-width: 700px) { .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .tag { padding-inline: 16px; } }
 </style>
 <body>
 <main>
   <div class="opts">
-    <button id="go">Start</button>
+    <button id="go">Pause</button>
     <label>Sound <select id="src"><option value="iowa">Iowa piano, never trained on</option><option value="salamander">Yamaha, trained on</option><option value="mic">My microphone</option></select></label>
     <strong id="live">Microphone off</strong>
     <button id="midi">MIDI piano</button>
@@ -32,7 +34,7 @@ output { min-width: 3.2em; font-variant-numeric: tabular-nums; }
   <div class="pair">
     <div><h2>You played</h2><div id="mine"></div></div>
     <div><h2>The model heard</h2><div id="its"></div></div>
-    <div><div id="ms">–</div><p class="sub" id="sum"></p><ul id="log"></ul></div>
+    <div><div id="ms">–</div><div id="split"></div><p id="why">Time from key press to answer</p><p class="sub" id="sum"></p><ul id="log"></ul></div>
   </div>
 </main>
 <div class="tag">You</div><div class="piano" id="piano"></div>
@@ -46,15 +48,15 @@ output { min-width: 3.2em; font-variant-numeric: tabular-nums; }
   const status = t => $('status').textContent = t;
   const paintMe = M.piano($('piano'), 21, 108), paintIt = M.piano($('heard'), 21, 108);
   const worker = new Worker('model-worker.js');
-  let ctx, node, mic, info = null, loaded = null, id = 0, plays = [], shown = [], cost = '', guessed = new Set(), sounding = [], mine = [], heard = [];
+  let failed = '', paused = false, ctx, node, mic, info = null, loaded = null, id = 0, plays = [], shown = [], cost = '', guessed = new Set(), sounding = [], mine = [], heard = [];
   const tally = { played: 0, right: 0, wrong: 0, back: 0, ms: [] }, cents = Array.from({ length: 88 }, () => Math.random() * 2 - 1);
 
-  const say = () => status(`${info ? `Model “${info.name}”${info.step ? `, training step ${info.step}` : ''}.` : 'Waiting for a model. It appears here when training saves one.'} ${cost} ${ctx ? 'Play with the mouse or computer keys A to ;' : 'Press Start.'}`);
+  const say = () => status(failed || `${info ? `Model “${info.name}”${info.step ? `, training step ${info.step}` : ''}.` : 'Waiting for a model. It appears here when training saves one.'} ${cost} Play with the mouse or computer keys A to ;`);
   const draw = () => {
     const one = ms => { const a = M.analyse(ms, 0); return M.staff({ cols: ms.length ? [{ notes: a.notes, cls: 'now', label: a.name }] : [], minWidth: 210, labels: true, fit: true }); };
     $('mine').innerHTML = one(mine); $('its').innerHTML = one(heard);
     const n = tally.ms.length, mid = [...tally.ms].sort((a, b) => a - b)[n >> 1];
-    $('sum').textContent = n || tally.wrong ? `${tally.right} of ${tally.played} heard, half within ${Math.round(mid)} ms. ${tally.wrong} wrong, ${tally.back} taken back.` : 'Milliseconds from key press to answer';
+    $('sum').textContent = n || tally.wrong ? `${tally.right} of ${tally.played} heard, half within ${Math.round(mid)} ms. ${tally.wrong} wrong, ${tally.back} taken back.` : '';
     if ($('src').value === 'mic') $('sum').textContent = 'With the microphone there is nothing to compare against.';
   };
   const log = (text, bad) => { const li = document.createElement('li'); li.textContent = text; li.className = bad ? 'bad' : ''; $('log').prepend(li); while ($('log').children.length > 5) $('log').lastChild.remove(); };
@@ -63,7 +65,7 @@ output { min-width: 3.2em; font-variant-numeric: tabular-nums; }
 
   M.listen(e => {
     paintMe(e.held);
-    if (!node || $('src').value === 'mic') return;
+    if (!node || paused || $('src').value === 'mic') return;
     if (e.type === 'on') {
       const p = { id: ++id, midi: e.midi, t: abs(), start: null, hit: null };
       plays.push(p); tally.played++; mine = e.held;
@@ -74,10 +76,10 @@ output { min-width: 3.2em; font-variant-numeric: tabular-nums; }
     } else if (e.type === 'off') { worker.postMessage({ type: 'off', midi: e.midi }); node.port.postMessage({ type: 'off', midi: e.midi }); }
   });
   worker.onmessage = ({ data: d }) => {
-    if (d.type === 'error') return status('The model did not load: ' + d.message);
+    if (d.type === 'error') { failed = 'The model did not load: ' + d.message; return say(); }
     if (d.type === 'started') { const p = plays.find(p => p.id === d.id); if (p) p.start = d.start; return; }
-    if (d.type === 'ready') { info = d.info; return say(); }
-    if (d.type === 'cost') { cost = `Each 16 ms of sound takes ${d.median.toFixed(1)} ms to read, ${d.worst.toFixed(1)} at worst${d.behind > 2 ? `, and it is ${d.behind} steps behind` : ''}.`; return say(); }
+    if (d.type === 'ready') { failed = ''; info = d.info; return say(); }
+    if (d.type === 'cost') { cost = `Thinking takes ${d.median.toFixed(1)} ms per step, ${d.worst.toFixed(1)} at worst${d.behind > 2 ? `, and it is ${d.behind} steps behind` : ''}.`; return say(); }
     sounding = d.sounding;
     for (const [what, m] of d.events) {
       if (what === 'confirm') { guessed.delete(m); continue; }
@@ -93,8 +95,11 @@ output { min-width: 3.2em; font-variant-numeric: tabular-nums; }
       s.at = d.at; shown.push(s); if (shown.length > 50) shown.shift();
       if (p) {
         p.hit = s; tally.right++; tally.ms.push(s.ms);
+        const heardFor = p.start === null ? s.ms : (d.end - p.start) / 16, rest = Math.max(0, s.ms - heardFor);
         $('ms').textContent = Math.round(s.ms) + ' ms';
-        log(`${nm(m)}  ${what === 'guess' ? 'guessed' : 'sure'} in ${Math.round(s.ms)} ms${p.start !== null ? `: ${Math.round((d.end - p.start) / 16)} of sound, ${Math.max(0, Math.round(s.ms - (d.end - p.start) / 16))} of work` : ''}`);
+        $('split').innerHTML = `<i style="flex:${heardFor}"></i><i style="flex:${Math.max(rest, .5)}"></i>`;
+        $('why').textContent = `${Math.round(heardFor)} ms listening to the note, ${Math.round(rest)} ms thinking`;
+        log(`${nm(m)}  ${what === 'guess' ? 'guessed' : 'sure'} in ${Math.round(s.ms)} ms${p.start !== null ? `: ${Math.round((d.end - p.start) / 16)} listening, ${Math.max(0, Math.round(s.ms - (d.end - p.start) / 16))} thinking` : ''}`);
       } else if ($('src').value === 'mic') log(`${nm(m)}  ${what === 'guess' ? 'guessed' : 'sure'}`);
       else { tally.wrong++; log(`${nm(m)} was not played`, true); }
     }
@@ -132,17 +137,21 @@ output { min-width: 3.2em; font-variant-numeric: tabular-nums; }
     paint(); draw();
   }
   $('go').onclick = async () => {
-    if (ctx) { const on = ctx.state === 'running'; if (on) { ++turn; silence(); $('live').textContent = 'Microphone off'; await ctx.suspend(); } else { await ctx.resume(); source(); } $('go').textContent = on ? 'Continue' : 'Pause'; return; }
+    paused = !paused; $('go').textContent = paused ? 'Continue' : 'Pause';
+    if (paused) { ++turn; silence(); $('live').textContent = 'Microphone off'; await ctx.suspend(); } else { ctx.resume(); source(); }
+  };
+  async function begin() { // listening starts with the page; the browser allows sound from the first key or click
     ctx = new AudioContext({ sampleRate: 16000, latencyHint: 'interactive' }); // the model's own rate
+    for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { if (!paused && ctx.state === 'suspended') ctx.resume(); }, true);
     await ctx.audioWorklet.addModule('synth.js');
     await ctx.audioWorklet.addModule('piano-worklet.js');
     node = new AudioWorkletNode(ctx, 'piano', { outputChannelCount: [1] });
-    const pipe = new MessageChannel(); // audio thread to model, without going through the page
+    const pipe = new MessageChannel(); // microphone to model, without going through the page
     node.port.postMessage({ type: 'port', port: pipe.port1 }, [pipe.port1]);
     worker.postMessage({ type: 'port', port: pipe.port2 }, [pipe.port2]);
     node.connect(ctx.destination);
-    $('go').textContent = 'Pause'; knobs(); await source(); say();
-  };
+    await source();
+  }
   function knobs() {
     $('tune-o').textContent = '±' + $('tune').value + '¢';
     $('noise-o').textContent = $('noise').value + '%';
@@ -151,14 +160,15 @@ output { min-width: 3.2em; font-variant-numeric: tabular-nums; }
     worker.postMessage({ type: 'noise', level: ($('noise').value / 100) ** 2 * 0.3 });
   }
   for (const k of ['tune', 'noise', 'guess', 'sure']) { $(k).oninput = knobs; $(k).onchange = e => e.target.blur(); }
-  $('src').onchange = e => { e.target.blur(); if (ctx) source(); draw(); };
+  $('src').onchange = e => { e.target.blur(); if (node && !paused) source(); draw(); };
   $('midi').onclick = () => M.midi(status);
   async function check() { // training publishes new checkpoints while the page is open
-    const m = await fetch('models/model.json').then(r => r.ok ? r.json() : null).catch(() => null);
-    if (m && m.file !== loaded) { loaded = m.file; worker.postMessage({ type: 'model', url: new URL('models/' + m.file, location.href).href, info: m }); }
+    const get = f => fetch(`models/${f}.json`).then(r => r.ok ? r.json() : null).catch(() => null);
+    const m = await get('live') || await get('release'), key = m && m.file + m.stamp;
+    if (m && key !== loaded) { loaded = key; worker.postMessage({ type: 'model', url: new URL('models/' + m.file, location.href).href, info: m }); }
   }
   check(); setInterval(check, 8000);
-  knobs(); say(); draw(); paintMe([]);
+  knobs(); say(); draw(); paintMe([]); begin().catch(e => { failed = 'Sound did not start: ' + e.message; say(); });
 }
 </script>
 </body></html>

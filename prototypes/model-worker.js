@@ -1,8 +1,9 @@
 // Runs the note model beside the page, on 256 samples (16 ms) at a time, from one source at once:
 // 'piano' makes the sound here against the clock, so a slow speaker cannot delay it; 'mic' takes what the audio thread hears.
-importScripts('vendor/ort.wasm.min.js', 'tracker.js', 'synth.js');
+importScripts('vendor/ort.wasm.min.js', 'tracker.js', 'synth.js', 'tables.js');
 ort.env.wasm.numThreads = 1;
 ort.env.wasm.wasmPaths = new URL('vendor/', location.href).href;
+const bytes = n => new Uint8Array(table(n).buffer);
 const now = () => performance.timeOrigin + performance.now();
 let session, state, tracker = new Tracker(), queue = [], busy = false, sounding = null, cost = [];
 let source = 'off', synth = new Synth(), zero = 0, noise = 0, clock = null, micCount = 0;
@@ -56,7 +57,7 @@ onmessage = async ({ data }) => {
   if (data.type === 'knobs') { tracker.guess = data.guess; tracker.sure = data.sure; }
   if (data.type === 'model') {
     try {
-      const s = await ort.InferenceSession.create(data.url, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+      const s = await ort.InferenceSession.create(data.url, { executionProviders: ['wasm'], graphOptimizationLevel: 'all', externalData: [{ path: 'long', data: bytes(4096) }, { path: 'quick', data: bytes(512) }] });
       while (busy) await new Promise(r => setTimeout(r, 2));
       session = s; reset();
       postMessage({ type: 'ready', info: data.info });

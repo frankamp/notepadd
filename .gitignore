@@ -3,4 +3,6 @@ ml/data/
 ml/.venv/
 ml/runs/
 __pycache__/
-prototypes/models/
+# the live model follows training here; only the release is shared
+prototypes/models/live.*
+prototypes/models/info.tmp

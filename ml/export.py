@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import onnx
 import onnxruntime as ort
 import torch
 
@@ -24,6 +25,30 @@ class Step(torch.nn.Module):
     def forward(self, pcm, *state):
         out, new = self.net.step(pcm, list(state))
         return (*(o[:, 0].sigmoid() for o in out), *new)
+
+
+def slim(path):
+    """Leave out the two fixed sound-to-pitch tables, 11 of the 11 MB. The page works them out itself (tables.js)."""
+    m = onnx.load(path)
+    for node in m.graph.node:
+        if node.op_type != "Constant":
+            continue
+        t = node.attribute[0].t
+        name = {(4096, 582): "long", (512, 582): "quick"}.get(tuple(t.dims))
+        if name:
+            init = m.graph.initializer.add()
+            init.name, init.data_type = node.output[0], t.data_type
+            init.dims.extend(t.dims)
+            init.data_location = onnx.TensorProto.EXTERNAL
+            for k, v in (("location", name), ("offset", "0"), ("length", str(len(t.raw_data)))):
+                e = init.external_data.add()
+                e.key, e.value = k, v
+            node.op_type = "drop"
+    keep = [n for n in m.graph.node if n.op_type != "drop"]
+    assert len(m.graph.node) - len(keep) == 2, "expected exactly two tables"
+    del m.graph.node[:]
+    m.graph.node.extend(keep)
+    Path(path).write_bytes(m.SerializeToString())
 
 
 def export(src, out):
@@ -46,6 +71,8 @@ def export(src, out):
     print(f"{path}  {path.stat().st_size / 1e6:.1f} MB, {n} states, largest difference {off:.1e}")
     if off > 1e-4:
         raise SystemExit("the exported model does not match")
+    slim(path)
+    print(f"  slimmed to {path.stat().st_size / 1e6:.2f} MB")
 
 
 if __name__ == "__main__":
