@@ -156,3 +156,15 @@ There is one version, `weights/base.pt`, and the same model for the browser in `
 | `notes.py` | The command line: sound in, notes out |
 | `export.py` | One 16 ms step as an ONNX file for the browser |
 | `publish.py` | Puts a model and two pianos in the Lab page |
+
+## Native on Android (experiment, not in the app)
+
+`export_litert.py` converts everything after the pitch tables to a 0.42 MB LiteRT file and checks it against PyTorch (it needs its own environment, see the top of the file). `native/pitch.cpp` is the pitch part in C++. Timed on a Pixel 10 from adb with the screen off, LiteRT 2.5.0, median per 16 ms step:
+
+| | flat out | one step every 16 ms |
+|---|---|---|
+| pitch part, processor | 0.2 ms | not measured |
+| network, processor, 1 thread | 0.6 ms | 1.2 ms |
+| network, graphics chip | 6.1 ms | 6.8 ms |
+
+The whole step takes 8 to 9 ms in the app's WebView, measured with the screen on. With the screen off there were rare stalls of up to 0.26 s on the processor (0.36 s on the graphics chip); not yet checked in an app on screen.
