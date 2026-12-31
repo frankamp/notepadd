@@ -86,7 +86,8 @@ output { min-width: 3.2em; font-variant-numeric: tabular-nums; }
       if (what === 'retract') {
         guessed.delete(m); heard = heard.filter(k => k !== m);
         const i = shown.findLastIndex(s => s.midi === m), s = shown[i];
-        if (s) { tally.back++; if (s.play) { tally.right--; s.play.hit = null; tally.ms.splice(tally.ms.indexOf(s.ms), 1); } else tally.wrong--; log(`${nm(m)} taken back`, true); }
+        if (s && $('src').value === 'mic') log(`${nm(m)} taken back`, true);
+        else if (s) { tally.back++; if (s.play) { tally.right--; s.play.hit = null; tally.ms.splice(tally.ms.indexOf(s.ms), 1); } else tally.wrong--; log(`${nm(m)} taken back`, true); }
         continue;
       }
       if (what === 'guess') guessed.add(m);
@@ -109,7 +110,8 @@ output { min-width: 3.2em; font-variant-numeric: tabular-nums; }
   // One source at a time. Everything stops first, and the microphone is released before a piano starts.
   let turn = 0;
   function silence() {
-    M.clear(); mine = []; heard = []; sounding = []; guessed.clear(); plays = [];
+    M.clear(); mine = []; heard = []; sounding = []; guessed.clear(); plays = []; shown = [];
+    Object.assign(tally, { played: 0, right: 0, wrong: 0, back: 0, ms: [] }); // each source gets its own score
     worker.postMessage({ type: 'source', name: 'off' });
     node.port.postMessage({ type: 'mic', on: false });
     if (mic) { mic.disconnect(); mic.mediaStream.getTracks().forEach(t => t.stop()); mic = null; }
