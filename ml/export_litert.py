@@ -1,8 +1,8 @@
 """Convert the network part of one 16 ms step to LiteRT (.tflite) for native Android, and check it.
 
 The pitch part (Notes.stack) is left out: it runs on the processor in full precision. The rest takes the
-features [1, 90, 1, 88] and the 9 states (all zero at the start) and returns the three answers [1, 3, 88]
-as probabilities, then the 9 new states. Needs its own environment, litert-torch is not in pyproject.toml:
+features [1, 90, 1, 88] and 7 states (all zero at the start) and returns the three answers [1, 3, 88]
+as probabilities, then the 7 new states. The two layers that remember nothing have no state here. Needs its own environment, litert-torch is not in pyproject.toml:
 
   uv venv -p 3.12 /tmp/lite && uv pip install -p /tmp/lite/bin/python litert-torch==0.12.0 soundfile
   /tmp/lite/bin/python export_litert.py weights/base.pt demo.flac network.tflite
@@ -19,22 +19,29 @@ from common import HOP, SR, Tracker
 from evaluate import load
 
 
+def keeps(m):
+    return m.start(1).numel() > 0
+
+
 class Network(torch.nn.Module):
     def __init__(self, net):
         super().__init__()
         self.net = net
 
     def forward(self, features, *state):
-        x, new = self.net.inp(self.net.norm(features)), []
-        for m, s in zip(self.net.body, state):
-            x, s = m(x, s)
-            new.append(s)
+        x, state, new = self.net.inp(self.net.norm(features)), iter(state), []
+        for m in self.net.body:
+            if keeps(m):
+                x, s = m(x, next(state))
+                new.append(s)
+            else:
+                x, _ = m(x, None)
         return (self.net.out(torch.relu(x))[:, :, 0].sigmoid(), *new)
 
 
 def convert(src, clip, out):
     net = load(src).eval()
-    core, start = Network(net).eval(), net.start(1)
+    core, start = Network(net).eval(), [s for s in net.start(1) if s.numel()]
     with torch.no_grad():
         lite = litert_torch.convert(core, (net.stack(torch.zeros(1, 4096)), *start[1:]))
     lite.export(str(out))

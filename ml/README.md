@@ -159,12 +159,6 @@ There is one version, `weights/base.pt`, and the same model for the browser in `
 
 ## Native on Android (experiment, not in the app)
 
-`export_litert.py` converts everything after the pitch tables to a 0.42 MB LiteRT file and checks it against PyTorch (it needs its own environment, see the top of the file). `native/pitch.cpp` is the pitch part in C++. Timed on a Pixel 10 from adb with the screen off, LiteRT 2.5.0, median per 16 ms step:
+`export_litert.py` converts everything after the pitch tables to a 0.42 MB LiteRT file and checks it against PyTorch (it needs its own environment, see the top of the file). `../android-speed/` is a separate test app that runs the whole step natively at the pace of real playing, checks every answer against PyTorch and shows the times on the phone. It has no permissions and makes no sound.
 
-| | flat out | one step every 16 ms |
-|---|---|---|
-| pitch part, processor | 0.2 ms | not measured |
-| network, processor, 1 thread | 0.6 ms | 1.2 ms |
-| network, graphics chip | 6.1 ms | 6.8 ms |
-
-The whole step takes 8 to 9 ms in the app's WebView, measured with the screen on. With the screen off there were rare stalls of up to 0.26 s on the processor (0.36 s on the graphics chip); not yet checked in an app on screen.
+Timing the model flat out is misleading: with one step every 16 ms, Android tends to put it on a small, slow core. Measure at real pace.
