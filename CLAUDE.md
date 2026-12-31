@@ -11,6 +11,7 @@ Prototyping the UI in HTML before choosing a stack or building the real app. Dis
 ## Rules
 - No artifacts or hosted pages. HTML stays local and opens in the local browser.
 - Prototypes are plain HTML/CSS/JS in `prototypes/`: no build step, no CDN, works offline.
+- Commit each experiment and push it with `./push.sh`, which retries through network drops. Keep big files in commits of their own.
 - Remote: https://github.com/frankamp/notepadd (the local folder is spelled `notepaad`).
 
 ## Run
