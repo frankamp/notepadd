@@ -11,7 +11,7 @@ android {
         versionCode = 1
         versionName = '0.1'
         ndk { abiFilters 'arm64-v8a' }
-        externalNativeBuild { cmake { arguments "-DLITERT_SDK=${findProperty('litertSdk') ?: ''}", '-DCMAKE_BUILD_TYPE=Release', '-DANDROID_STL=c++_static' } }
+        externalNativeBuild { cmake { arguments "-DLITERT_SDK=${findProperty('litertSdk') ?: ''}", '-DCMAKE_BUILD_TYPE=Release', '-DANDROID_STL=c++_static', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON' } }
     }
     externalNativeBuild { cmake { path = file('src/main/cpp/CMakeLists.txt'); version = '3.22.1' } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
