@@ -71,3 +71,8 @@ uv run train.py --name base    # about an hour on an M1 Max
 - Piano sounds: [Salamander Grand Piano](https://github.com/sfzinstruments/SalamanderGrandPiano) by Alexander Holm, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) (also heard in `ml/demo.flac`), and the [University of Iowa Musical Instrument Samples](https://theremin.music.uiowa.edu/MIS.html). Both shortened and resampled for the Lab.
 - Music font: [Bravura](https://github.com/steinbergmedia/bravura) by Steinberg, SIL Open Font License.
 - [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) by Microsoft, MIT.
+- [LiteRT](https://github.com/google-ai-edge/LiteRT) by Google, Apache License 2.0: runs the model in the Android app.
+
+## License
+
+notepadd's own code and its trained note model are under the [MIT License](LICENSE): use them, change them and share them, as long as the copyright notice stays with them. It does not cover the parts from other projects listed in Credits, which keep their own licenses.
